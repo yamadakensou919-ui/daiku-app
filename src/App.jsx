@@ -420,10 +420,66 @@ function calcMonthlyCashflow({ monthsAhead, sites, employees, subcontractors, at
 function openPrintWindow(html, title) {
   const w = window.open("", "_blank", "width=800,height=900");
   if (!w) { alert("ポップアップがブロックされました。ブラウザの設定でこのサイトのポップアップを許可してください。"); return; }
-  w.document.write(html);
+
+  // ツールバー（画面上部に固定・印刷時は非表示）を <body> の直後に注入
+  const toolbarHtml = `
+    <div class="no-print toolbar-fixed">
+      <button onclick="window.close()" class="tb-btn tb-close">← 閉じる</button>
+      <div class="tb-title">${title || "プレビュー"}</div>
+      <button onclick="window.print()" class="tb-btn tb-print">🖨 印刷 / PDF保存</button>
+    </div>
+    <div class="no-print toolbar-spacer"></div>
+  `;
+  const extraCss = `
+    <style>
+      .toolbar-fixed {
+        position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+        background: linear-gradient(180deg, #0b0e17, #111827);
+        border-bottom: 2px solid #d4a853;
+        padding: 12px 16px;
+        display: flex; align-items: center; gap: 12px;
+        font-family: 'Noto Sans JP', sans-serif;
+      }
+      .tb-btn {
+        background: linear-gradient(135deg, #d4a853, #b8882a);
+        color: #0b0e17; border: none; border-radius: 10px;
+        padding: 12px 18px; font-size: 15px; font-weight: 800;
+        cursor: pointer; font-family: inherit; white-space: nowrap;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      }
+      .tb-btn:active { transform: translateY(1px); }
+      .tb-close {
+        background: #1e2a3d; color: #fff; border: 1px solid #334155;
+      }
+      .tb-title {
+        flex: 1; color: #f5f7fa; font-weight: 700; font-size: 14px;
+        text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .toolbar-spacer { height: 72px; }
+      @media print {
+        .no-print { display: none !important; }
+      }
+    </style>
+  `;
+
+  // <head> 末尾に extraCss を、<body> 開始直後に toolbarHtml を注入
+  let patched = html;
+  if (patched.includes("</head>")) {
+    patched = patched.replace("</head>", extraCss + "</head>");
+  } else {
+    patched = extraCss + patched;
+  }
+  if (patched.includes("<body>")) {
+    patched = patched.replace("<body>", "<body>" + toolbarHtml);
+  } else {
+    patched = toolbarHtml + patched;
+  }
+
+  w.document.write(patched);
   w.document.close();
   w.focus();
-  setTimeout(() => { w.print(); }, 400);
+  // 自動印刷は残すが、閉じるとツールバー付きの画面が残るので戻れる
+  setTimeout(() => { try { w.print(); } catch(e) {} }, 500);
 }
 
 const PRINT_CSS = `
@@ -718,23 +774,15 @@ function FSelect({label,value,onChange,children}) {
 
 function BackHeader({title,onClose,right}) {
   return (
-    <div style={{position:"sticky",top:0,background:C.bg,zIndex:20,padding:"14px 14px 12px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:10,minWidth:0}}>
-      <button onClick={onClose} style={{background:C.bgCard,border:`1px solid ${C.border}`,color:C.textSub,borderRadius:8,padding:"7px 11px",fontSize:12,cursor:"pointer",fontFamily:"inherit",flexShrink:0,whiteSpace:"nowrap",fontWeight:700}}>← 戻る</button>
-      <span style={{fontSize:15,fontWeight:800,color:C.text,flex:1,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{title}</span>
-      {right && <div style={{flexShrink:0}}>{right}</div>}
+    <div style={{position:"sticky",top:0,background:C.bg,zIndex:20,padding:"14px 18px 12px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:12}}>
+      <button onClick={onClose} style={{background:C.bgCard,border:`1px solid ${C.border}`,color:C.textSub,borderRadius:8,padding:"6px 12px",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>← 戻る</button>
+      <span style={{fontSize:16,fontWeight:800,color:C.text,flex:1,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5}}>{title}</span>
+      {right}
     </div>
   );
 }
 
-function PdfButton({onClick,saving,compact}) {
-  if (compact) {
-    return (
-      <button onClick={onClick} disabled={saving}
-        style={{background:saving?"#1a2030":`linear-gradient(135deg,${C.green},#3a9966)`,border:"none",borderRadius:8,padding:"7px 11px",fontSize:12,fontWeight:700,color:saving?C.textSub:"#0a1a10",cursor:saving?"default":"pointer",display:"flex",alignItems:"center",gap:5,opacity:saving?0.7:1,fontFamily:"inherit",whiteSpace:"nowrap",flexShrink:0}}>
-        {saving?"⏳":"📄 PDF"}
-      </button>
-    );
-  }
+function PdfButton({onClick,saving}) {
   return (
     <button onClick={onClick} disabled={saving}
       style={{width:"100%",background:saving?"#1a2030":`linear-gradient(135deg,${C.green},#3a9966)`,border:"none",borderRadius:12,padding:"13px",fontSize:14,fontWeight:700,color:saving?C.textSub:"#0a1a10",cursor:saving?"default":"pointer",marginBottom:10,display:"flex",alignItems:"center",justifyContent:"center",gap:8,transition:"all 0.2s",opacity:saving?0.7:1,fontFamily:"inherit"}}>
@@ -1454,7 +1502,7 @@ function PayslipView({summary,month,onClose}) {
   return (
     <div style={{minHeight:"100vh",background:C.bg,fontFamily:"'Noto Sans JP',sans-serif"}}>
       <BackHeader title="給与明細書" onClose={onClose}
-        right={<PdfButton compact onClick={async()=>{setSaving(true);try{await downloadPayslipPDF(emp,month,baseWage,sundayBonus,sundayDays,siteAllowance,grandTotal,detail,paidDays,paidWage);}catch(e){alert(e.message);}setSaving(false);}} saving={saving}/>}/>
+        right={<PdfButton onClick={async()=>{setSaving(true);try{await downloadPayslipPDF(emp,month,baseWage,sundayBonus,sundayDays,siteAllowance,grandTotal,detail,paidDays,paidWage);}catch(e){alert(e.message);}setSaving(false);}} saving={saving}/>}/>
       <div style={{padding:"16px 16px 100px"}}>
         {/* Hero */}
         <div style={{background:`linear-gradient(135deg,${C.bgCard},${C.bgDeep})`,border:`1px solid ${C.gold}40`,borderRadius:20,padding:"22px 20px",marginBottom:16,position:"relative",overflow:"hidden"}}>
