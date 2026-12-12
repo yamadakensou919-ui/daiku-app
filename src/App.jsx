@@ -718,15 +718,23 @@ function FSelect({label,value,onChange,children}) {
 
 function BackHeader({title,onClose,right}) {
   return (
-    <div style={{position:"sticky",top:0,background:C.bg,zIndex:20,padding:"14px 18px 12px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:12}}>
-      <button onClick={onClose} style={{background:C.bgCard,border:`1px solid ${C.border}`,color:C.textSub,borderRadius:8,padding:"6px 12px",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>← 戻る</button>
-      <span style={{fontSize:16,fontWeight:800,color:C.text,flex:1,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5}}>{title}</span>
-      {right}
+    <div style={{position:"sticky",top:0,background:C.bg,zIndex:20,padding:"14px 14px 12px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:10,minWidth:0}}>
+      <button onClick={onClose} style={{background:C.bgCard,border:`1px solid ${C.border}`,color:C.textSub,borderRadius:8,padding:"7px 11px",fontSize:12,cursor:"pointer",fontFamily:"inherit",flexShrink:0,whiteSpace:"nowrap",fontWeight:700}}>← 戻る</button>
+      <span style={{fontSize:15,fontWeight:800,color:C.text,flex:1,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{title}</span>
+      {right && <div style={{flexShrink:0}}>{right}</div>}
     </div>
   );
 }
 
-function PdfButton({onClick,saving}) {
+function PdfButton({onClick,saving,compact}) {
+  if (compact) {
+    return (
+      <button onClick={onClick} disabled={saving}
+        style={{background:saving?"#1a2030":`linear-gradient(135deg,${C.green},#3a9966)`,border:"none",borderRadius:8,padding:"7px 11px",fontSize:12,fontWeight:700,color:saving?C.textSub:"#0a1a10",cursor:saving?"default":"pointer",display:"flex",alignItems:"center",gap:5,opacity:saving?0.7:1,fontFamily:"inherit",whiteSpace:"nowrap",flexShrink:0}}>
+        {saving?"⏳":"📄 PDF"}
+      </button>
+    );
+  }
   return (
     <button onClick={onClick} disabled={saving}
       style={{width:"100%",background:saving?"#1a2030":`linear-gradient(135deg,${C.green},#3a9966)`,border:"none",borderRadius:12,padding:"13px",fontSize:14,fontWeight:700,color:saving?C.textSub:"#0a1a10",cursor:saving?"default":"pointer",marginBottom:10,display:"flex",alignItems:"center",justifyContent:"center",gap:8,transition:"all 0.2s",opacity:saving?0.7:1,fontFamily:"inherit"}}>
@@ -1446,7 +1454,7 @@ function PayslipView({summary,month,onClose}) {
   return (
     <div style={{minHeight:"100vh",background:C.bg,fontFamily:"'Noto Sans JP',sans-serif"}}>
       <BackHeader title="給与明細書" onClose={onClose}
-        right={<PdfButton onClick={async()=>{setSaving(true);try{await downloadPayslipPDF(emp,month,baseWage,sundayBonus,sundayDays,siteAllowance,grandTotal,detail,paidDays,paidWage);}catch(e){alert(e.message);}setSaving(false);}} saving={saving}/>}/>
+        right={<PdfButton compact onClick={async()=>{setSaving(true);try{await downloadPayslipPDF(emp,month,baseWage,sundayBonus,sundayDays,siteAllowance,grandTotal,detail,paidDays,paidWage);}catch(e){alert(e.message);}setSaving(false);}} saving={saving}/>}/>
       <div style={{padding:"16px 16px 100px"}}>
         {/* Hero */}
         <div style={{background:`linear-gradient(135deg,${C.bgCard},${C.bgDeep})`,border:`1px solid ${C.gold}40`,borderRadius:20,padding:"22px 20px",marginBottom:16,position:"relative",overflow:"hidden"}}>
