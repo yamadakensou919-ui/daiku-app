@@ -1133,8 +1133,9 @@ function SiteForm({site,onSave,onDelete,onClose,attendance,employees,subcontract
           {COST_KEYS.map((k,i)=><FInput key={k} label={`${COST_ICONS[i]} ${k}`} value={f[k]} onChange={set(k)} num/>)}
         </div>
 
-        <button onClick={()=>onSave(f)} style={s.btnPrimary}>{isNew?"✚ 現場を登録":"💾 保存する"}</button>
+        <button onClick={()=>onSave(f)} style={s.btnPrimary}>{isNew?"✚ 現場を登録して戻る":"💾 保存して戻る"}</button>
         <div style={{height:8}}/>
+        <button onClick={onClose} style={{width:"100%",background:"transparent",border:`1px solid ${C.border}`,borderRadius:12,padding:"13px",fontSize:14,fontWeight:600,color:C.textSub,cursor:"pointer",marginBottom:8,fontFamily:"inherit"}}>← キャンセルして戻る</button>
         {!isNew&&<PdfButton onClick={async()=>{setSaving(true);try{await downloadSitePDF(f,labor,totalCost,gross,rate);}catch(e){alert(e.message);}setSaving(false);}} saving={saving}/>}
         {!isNew&&<button onClick={()=>onDelete(site.id)} style={s.btnDanger}>🗑 削除</button>}
       </div>
@@ -1597,6 +1598,13 @@ function ScInvoiceView({summary,month,onClose}) {
             </div>
           ))}
         </div>
+
+        {/* 下部の閉じるボタン */}
+        <div style={{marginTop:20}}>
+          <button onClick={onClose} style={{width:"100%",background:`linear-gradient(135deg,${C.orange},#b05a30)`,border:"none",borderRadius:12,padding:"14px",fontSize:15,fontWeight:700,color:"#fff",cursor:"pointer",letterSpacing:0.5,fontFamily:"inherit"}}>
+            ← 給与一覧に戻る
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1696,8 +1704,9 @@ function EmpForm({emp,onSave,onDelete,onClose}) {
           </FSelect>
           <FInput label="日給（円）" value={f.dailyWage} onChange={set("dailyWage")} num/>
         </div>
-        <button onClick={()=>onSave(f)} style={s.btnPrimary}>{isNew?"✚ 登録する":"💾 保存する"}</button>
+        <button onClick={()=>onSave(f)} style={s.btnPrimary}>{isNew?"✚ 登録して戻る":"💾 保存して戻る"}</button>
         <div style={{height:8}}/>
+        <button onClick={onClose} style={{width:"100%",background:"transparent",border:`1px solid ${C.border}`,borderRadius:12,padding:"13px",fontSize:14,fontWeight:600,color:C.textSub,cursor:"pointer",marginBottom:8,fontFamily:"inherit"}}>← キャンセルして戻る</button>
         {!isNew&&<button onClick={()=>onDelete(emp.id)} style={s.btnDanger}>🗑 削除</button>}
       </div>
     </div>
@@ -1731,8 +1740,9 @@ function ScForm({sc,onSave,onDelete,onClose}) {
             </div>
           )}
         </div>
-        <button onClick={()=>onSave(f)} style={{...s.btnPrimary,background:`linear-gradient(135deg,${C.orange},#b05a30)`}}>{isNew?"✚ 登録する":"💾 保存する"}</button>
+        <button onClick={()=>onSave(f)} style={{...s.btnPrimary,background:`linear-gradient(135deg,${C.orange},#b05a30)`}}>{isNew?"✚ 登録して戻る":"💾 保存して戻る"}</button>
         <div style={{height:8}}/>
+        <button onClick={onClose} style={{width:"100%",background:"transparent",border:`1px solid ${C.border}`,borderRadius:12,padding:"13px",fontSize:14,fontWeight:600,color:C.textSub,cursor:"pointer",marginBottom:8,fontFamily:"inherit"}}>← キャンセルして戻る</button>
         {!isNew&&<button onClick={()=>onDelete(sc.id)} style={s.btnDanger}>🗑 削除</button>}
       </div>
     </div>
@@ -1786,6 +1796,24 @@ function CashflowTab({ sites, employees, subcontractors, attendance, cashflow, s
             <div style={{fontSize:11,color:C.textSub}}>残高を入れると、月末残高が自動計算されます</div>
           </div>
           <div style={{color:C.gold,fontSize:18}}>›</div>
+        </div>
+      )}
+
+      {/* 現在の銀行残高 ─ メイン残高表示（ユーザーが一番見たい数字） ─ */}
+      {hasBalance && (
+        <div style={{background:`linear-gradient(135deg,${C.bgCard},${C.bgDeep})`,border:`1px solid ${C.gold}60`,borderRadius:18,padding:"20px 22px",marginBottom:14,position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",top:-30,right:-30,width:120,height:120,background:`radial-gradient(${C.gold}22,transparent 70%)`,pointerEvents:"none"}}/>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6}}>
+            <div style={{fontSize:10,color:C.gold,letterSpacing:2,fontWeight:700}}>💰 現在の銀行残高</div>
+            <button onClick={()=>setShowSettings(true)}
+              style={{background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:8,padding:"4px 10px",fontSize:10,fontWeight:700,color:C.gold,cursor:"pointer",fontFamily:"inherit"}}>
+              編集
+            </button>
+          </div>
+          <div style={{fontSize:30,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-1,lineHeight:1,marginBottom:4}}>{YEN(+cashflow.startingBalance)}</div>
+          <div style={{fontSize:11,color:C.textSub}}>
+            基準日: {cashflow.startingBalanceDate || "未設定"}
+          </div>
         </div>
       )}
 
