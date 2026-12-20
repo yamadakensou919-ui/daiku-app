@@ -2243,8 +2243,8 @@ function LoginScreen({ onLogin }) {
     <div style={{minHeight:"100vh",background:C.bg,color:C.text,fontFamily:"'Noto Sans JP',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
       <div style={{width:"100%",maxWidth:380}}>
         <div style={{textAlign:"center",marginBottom:32}}>
-          <div style={{width:72,height:72,borderRadius:18,background:`linear-gradient(135deg,${C.gold},#b8882a)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:36,margin:"0 auto 16px"}}>🏗</div>
-          <div style={{fontSize:10,color:C.textSub,letterSpacing:3,textTransform:"uppercase",marginBottom:4}}>大工・請負業</div>
+          <img src="/icon-192.png" alt="山田建装" style={{width:72,height:72,borderRadius:18,margin:"0 auto 16px",display:"block",boxShadow:`0 4px 20px ${C.gold}30`}}/>
+          <div style={{fontSize:10,color:C.textSub,letterSpacing:3,textTransform:"uppercase",marginBottom:4}}>山田建装</div>
           <div style={{fontSize:22,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5}}>現場 & 給与 管理</div>
         </div>
 
@@ -2320,9 +2320,9 @@ function SideNav({ tabs, active, onChange, syncStatus, onOpenMenu }) {
   return (
     <div style={{position:"fixed",top:0,left:0,bottom:0,width:220,background:C.bgCard,borderRight:`1px solid ${C.border}`,display:"flex",flexDirection:"column",zIndex:40}}>
       <div style={{padding:"20px 18px 18px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:10}}>
-        <div style={{width:34,height:34,borderRadius:9,background:`linear-gradient(135deg,${C.gold},#b8882a)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>🏗</div>
+        <img src="/icon-192.png" alt="山田建装" style={{width:34,height:34,borderRadius:9,flexShrink:0,display:"block"}}/>
         <div>
-          <div style={{fontSize:9,color:C.textSub,letterSpacing:3,lineHeight:1}}>大工・請負業</div>
+          <div style={{fontSize:9,color:C.textSub,letterSpacing:3,lineHeight:1}}>山田建装</div>
           <div style={{fontSize:16,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5,lineHeight:1.3}}>現場 & 給与 管理</div>
         </div>
       </div>
@@ -2559,9 +2559,9 @@ export default function App() {
         {/* Header（スマホのみ。PCはサイドバーに表示） */}
         {!isDesktop && <div style={{background:C.bgCard,borderBottom:`1px solid ${C.border}`,padding:"14px 20px 12px",position:"sticky",top:0,zIndex:40}}>
           <div style={{display:"flex",alignItems:"center",gap:10}}>
-            <div style={{width:32,height:32,borderRadius:8,background:`linear-gradient(135deg,${C.gold},#b8882a)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🏗</div>
+            <img src="/icon-192.png" alt="山田建装" style={{width:32,height:32,borderRadius:8,display:"block"}}/>
             <div>
-              <div style={{fontSize:9,color:C.textSub,letterSpacing:3,textTransform:"uppercase",lineHeight:1}}>大工・請負業</div>
+              <div style={{fontSize:9,color:C.textSub,letterSpacing:3,textTransform:"uppercase",lineHeight:1}}>山田建装</div>
               <div style={{fontSize:17,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace",letterSpacing:-0.5,lineHeight:1.2}}>現場 & 給与 管理</div>
             </div>
             <SyncBadge status={syncStatus} />
