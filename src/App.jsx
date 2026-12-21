@@ -1,5 +1,8 @@
 import { useState, useMemo, useEffect } from "react";
 import { auth, db, signInWithEmailAndPassword, onAuthStateChanged, signOut, doc, setDoc, getDoc, onSnapshot } from "./firebase";
+import ForemanSignup from "./ForemanSignup";
+import ForemanAdmin from "./ForemanAdmin";
+import ForemanApp from "./ForemanApp";
 
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
@@ -2217,7 +2220,7 @@ function FixedCostsEditor({ cashflow, setCashflow, onClose }) {
 // ══════════════════════════════════════════════════════════════════════════════
 // LOGIN SCREEN
 // ══════════════════════════════════════════════════════════════════════════════
-function LoginScreen({ onLogin }) {
+function LoginScreen({ onLogin, onOpenSignup }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -2277,6 +2280,11 @@ function LoginScreen({ onLogin }) {
             複数端末で同じデータが使えます
           </div>
         </form>
+
+        <button type="button" onClick={onOpenSignup}
+          style={{width:"100%",marginTop:14,background:"transparent",border:`1px solid ${C.border}`,borderRadius:12,padding:"12px",fontSize:13,fontWeight:600,color:C.gold,cursor:"pointer",fontFamily:"inherit"}}>
+          🎫 招待コードで職長アカウント登録
+        </button>
       </div>
     </div>
   );
@@ -2353,6 +2361,8 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState("idle"); // "idle" | "syncing" | "synced" | "error"
+  const [roleInfo, setRoleInfo] = useState(null); // null=判定中 | { role: "owner" } | { role: "foreman", ownerUid, foremanInfo }
+  const [showSignup, setShowSignup] = useState(false);
 
   const [tab,setTab]=useState("attendance");
   const saved = loadState();
@@ -2361,6 +2371,9 @@ export default function App() {
   const [subcontractors,setSubcontractors]=useState(saved?.subcontractors || initSubcontractors);
   const [attendance,setAttendance]=useState(saved?.attendance || initAttendance);
   const [cashflow,setCashflow]=useState(saved?.cashflow || initCashflow);
+  const [foremen,setForemen]=useState(saved?.foremen || []);
+  const [calendar,setCalendar]=useState(saved?.calendar || {});
+  const [dailyTasks,setDailyTasks]=useState(saved?.dailyTasks || {});
   const [showMenu,setShowMenu]=useState(false);
   const [showBackups,setShowBackups]=useState(false);
   const [toast,setToast]=useState("");
@@ -2372,13 +2385,31 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthLoading(false);
+      if (!u) { setRoleInfo(null); return; }
+      // ロール判定: foremanLink/{uid} があれば職長、なければ親方
+      (async () => {
+        try {
+          const linkSnap = await getDoc(doc(db, "foremanLink", u.uid));
+          if (linkSnap.exists()) {
+            const link = linkSnap.data();
+            setRoleInfo({ role: "foreman", ownerUid: link.ownerUid, foremanInfo: link });
+          } else {
+            setRoleInfo({ role: "owner" });
+          }
+        } catch (e) {
+          console.warn("Role detection failed:", e);
+          setRoleInfo({ role: "owner" }); // fallback
+        }
+      })();
     });
     return unsub;
   }, []);
 
   // On login: initial pull + subscribe to realtime updates
+  // 職長モード時は親方データを別途購読するので、ここは親方モード時のみ動作
   useEffect(() => {
     if (!user) { setInitialSyncDone(false); return; }
+    if (roleInfo?.role === "foreman") return; // 職長は ForemanApp 内で親方データを購読
     let cancelled = false;
     (async () => {
       setSyncStatus("syncing");
@@ -2391,9 +2422,12 @@ export default function App() {
         if (cloudData.subcontractors) setSubcontractors(cloudData.subcontractors);
         if (cloudData.attendance) setAttendance(cloudData.attendance);
         if (cloudData.cashflow) setCashflow(cloudData.cashflow);
+        if (cloudData.foremen) setForemen(cloudData.foremen);
+        if (cloudData.calendar) setCalendar(cloudData.calendar);
+        if (cloudData.dailyTasks) setDailyTasks(cloudData.dailyTasks);
       } else {
         // No cloud data yet → push current local data
-        await saveToCloud(user.uid, {sites,employees,subcontractors,attendance,cashflow});
+        await saveToCloud(user.uid, {sites,employees,subcontractors,attendance,cashflow,foremen,calendar,dailyTasks});
       }
       setSyncStatus("synced");
       setInitialSyncDone(true);
@@ -2409,14 +2443,18 @@ export default function App() {
         if (cloudData.subcontractors) setSubcontractors(cloudData.subcontractors);
         if (cloudData.attendance) setAttendance(cloudData.attendance);
         if (cloudData.cashflow) setCashflow(cloudData.cashflow);
+        if (cloudData.foremen) setForemen(cloudData.foremen);
+        if (cloudData.calendar) setCalendar(cloudData.calendar);
+        if (cloudData.dailyTasks) setDailyTasks(cloudData.dailyTasks);
       }
     });
     return () => { cancelled = true; unsub(); };
-  }, [user]);
+  }, [user, roleInfo]);
 
   // Auto-save on any change + daily rolling backup + cloud sync
   useEffect(()=>{
-    const state = {sites,employees,subcontractors,attendance,cashflow,updatedAt:Date.now()};
+    if (roleInfo?.role === "foreman") return; // 職長モード時はローカル保存しない
+    const state = {sites,employees,subcontractors,attendance,cashflow,foremen,calendar,dailyTasks,updatedAt:Date.now()};
     saveState(state);
     autoBackup(state);
     if (user && initialSyncDone) {
@@ -2424,7 +2462,7 @@ export default function App() {
       debouncedSaveToCloud(user.uid, state);
       setTimeout(()=>setSyncStatus("synced"), 1500);
     }
-  },[sites,employees,subcontractors,attendance,cashflow]);
+  },[sites,employees,subcontractors,attendance,cashflow,foremen,calendar,dailyTasks]);
 
   // One-time integrity check on startup: repair duplicate IDs left behind by an
   // older version of the app (the first entry keeps its history, later duplicates
@@ -2520,7 +2558,7 @@ export default function App() {
     setShowBackups(false);
   };
 
-  const tabs=[["attendance","🗓","出勤"],["payroll","💴","給与"],["sites","🏗","現場"],["cashflow","💰","資金繰り"],["employees","👷","スタッフ"]];
+  const tabs=[["attendance","🗓","出勤"],["payroll","💴","給与"],["sites","🏗","現場"],["cashflow","💰","資金繰り"],["employees","👷","スタッフ"],["foremen","🎫","職長"]];
 
   const handleLogout = async () => {
     if (!window.confirm("ログアウトしますか？")) return;
@@ -2543,7 +2581,35 @@ export default function App() {
     return (
       <>
         <style>{css}</style>
-        <LoginScreen onLogin={(u) => setUser(u)} />
+        {showSignup
+          ? <ForemanSignup onBack={()=>setShowSignup(false)} />
+          : <LoginScreen onLogin={(u) => setUser(u)} onOpenSignup={()=>setShowSignup(true)} />
+        }
+      </>
+    );
+  }
+
+  // 職長モード
+  if (roleInfo?.role === "foreman") {
+    return (
+      <>
+        <style>{css}</style>
+        <ForemanApp user={user} ownerUid={roleInfo.ownerUid} foremanInfo={roleInfo.foremanInfo} />
+      </>
+    );
+  }
+
+  // ロール判定中
+  if (!roleInfo) {
+    return (
+      <>
+        <style>{css}</style>
+        <div style={{minHeight:"100vh",background:C.bg,color:C.text,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Noto Sans JP',sans-serif"}}>
+          <div style={{textAlign:"center"}}>
+            <div style={{fontSize:32,marginBottom:12}}>⏳</div>
+            <div style={{fontSize:13,color:C.textSub}}>ロール判定中...</div>
+          </div>
+        </div>
       </>
     );
   }
@@ -2576,6 +2642,7 @@ export default function App() {
           {tab==="sites"&&<SitesTab sites={sites} setSites={setSites} attendance={attendance} employees={employees} subcontractors={subcontractors}/>}
           {tab==="cashflow"&&<CashflowTab sites={sites} employees={employees} subcontractors={subcontractors} attendance={attendance} cashflow={cashflow} setCashflow={setCashflow}/>}
           {tab==="employees"&&<EmployeesTab employees={employees} setEmployees={setEmployees} subcontractors={subcontractors} setSubcontractors={setSubcontractors} attendance={attendance}/>}
+          {tab==="foremen"&&<ForemanAdmin ownerUid={user.uid} foremen={foremen} setForemen={setForemen} sites={sites} onToast={showToast}/>}
         </div>
 
         </div>
