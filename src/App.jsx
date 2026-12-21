@@ -3,6 +3,8 @@ import { auth, db, signInWithEmailAndPassword, onAuthStateChanged, signOut, doc,
 import ForemanSignup from "./ForemanSignup";
 import ForemanAdmin from "./ForemanAdmin";
 import ForemanApp from "./ForemanApp";
+import ForemanCalendar from "./ForemanCalendar";
+import ForemanTasks from "./ForemanTasks";
 
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
@@ -2558,7 +2560,7 @@ export default function App() {
     setShowBackups(false);
   };
 
-  const tabs=[["attendance","🗓","出勤"],["payroll","💴","給与"],["sites","🏗","現場"],["cashflow","💰","資金繰り"],["employees","👷","スタッフ"],["foremen","🎫","職長"]];
+  const tabs=[["attendance","🗓","出勤"],["payroll","💴","給与"],["sites","🏗","現場"],["cashflow","💰","資金繰り"],["employees","👷","スタッフ"],["foremen","🎫","職長"],["calendar","📅","予定"],["tasks","📝","日割"]];
 
   const handleLogout = async () => {
     if (!window.confirm("ログアウトしますか？")) return;
@@ -2643,6 +2645,8 @@ export default function App() {
           {tab==="cashflow"&&<CashflowTab sites={sites} employees={employees} subcontractors={subcontractors} attendance={attendance} cashflow={cashflow} setCashflow={setCashflow}/>}
           {tab==="employees"&&<EmployeesTab employees={employees} setEmployees={setEmployees} subcontractors={subcontractors} setSubcontractors={setSubcontractors} attendance={attendance}/>}
           {tab==="foremen"&&<ForemanAdmin ownerUid={user.uid} foremen={foremen} setForemen={setForemen} sites={sites} onToast={showToast}/>}
+          {tab==="calendar"&&<div style={{padding:"16px 14px 100px",maxWidth:720,margin:"0 auto"}}><ForemanCalendar sites={sites} user={user} byRole="owner"/></div>}
+          {tab==="tasks"&&<div style={{padding:"16px 14px 100px",maxWidth:720,margin:"0 auto"}}><ForemanTasks sites={sites} user={user} ownerData={{sites,employees,subcontractors,attendance,cashflow,foremen,calendar,dailyTasks}} byRole="owner" isOwner={true}/></div>}
         </div>
 
         </div>

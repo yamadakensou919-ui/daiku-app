@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { auth, db, signOut, doc, onSnapshot } from "./firebase";
+import ForemanCalendar from "./ForemanCalendar";
+import ForemanTasks from "./ForemanTasks";
 
 const C = {
   bg: "#0b0e17",
@@ -104,11 +106,11 @@ export default function ForemanApp({ user, ownerUid, foremanInfo }) {
         )}
 
         {mySites.length > 0 && tab === "calendar" && (
-          <Placeholder title="カレンダー（準備中）" />
+          <ForemanCalendar sites={mySites} user={user} byRole="foreman" />
         )}
 
         {mySites.length > 0 && tab === "tasks" && (
-          <Placeholder title="今日のタスク（準備中）" />
+          <ForemanTasks sites={mySites} user={user} ownerData={ownerData} byRole="foreman" isOwner={false} />
         )}
       </div>
     </div>
