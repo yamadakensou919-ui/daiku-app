@@ -230,6 +230,9 @@ export default function ForemanCalendar({ sites, user, byRole = "foreman" }) {
 
       {loading && <div style={{textAlign:"center",color:C.textSub,fontSize:11,padding:8}}>⏳ カレンダー読み込み中...</div>}
 
+      {/* 今月の予定メモ一覧 */}
+      <MonthEventList events={events} y={y} m={m} today={today} onSelectDate={setSelectedDate} />
+
       {/* 編集モーダル */}
       {selectedDate && (
         <EventEditor
@@ -239,6 +242,91 @@ export default function ForemanCalendar({ sites, user, byRole = "foreman" }) {
           onRemove={removeEvent}
           onClose={()=>setSelectedDate(null)}
         />
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// 今月の予定メモ一覧
+// ─────────────────────────────────────────────────────────
+function MonthEventList({ events, y, m, today, onSelectDate }) {
+  // 表示月のイベントのみフィルタ＆日付順ソート
+  const monthPrefix = `${y}-${String(m+1).padStart(2,"0")}-`;
+  const monthEvents = Object.values(events)
+    .filter(ev => ev.date && ev.date.startsWith(monthPrefix))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return (
+    <div style={{background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:14,padding:14,marginBottom:12}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+        <div style={{fontSize:10,color:C.gold,letterSpacing:2,fontWeight:700}}>今月の予定メモ</div>
+        <div style={{fontSize:10,color:C.textSub,fontWeight:700}}>
+          {monthEvents.length}件
+        </div>
+      </div>
+
+      {monthEvents.length === 0 ? (
+        <div style={{textAlign:"center",padding:"20px 0",color:C.textSub,fontSize:12}}>
+          <div style={{fontSize:24,marginBottom:4}}>🗒</div>
+          <div>予定はまだありません</div>
+          <div style={{fontSize:10,marginTop:4}}>カレンダーの日付をタップして登録できます</div>
+        </div>
+      ) : (
+        monthEvents.map(ev => {
+          const typeInfo = getEventTypeInfo(ev.type);
+          const d = new Date(ev.date);
+          const dowName = ["日","月","火","水","木","金","土"][d.getDay()];
+          const isPast = ev.date < today;
+          const isToday = ev.date === today;
+          return (
+            <button key={ev.date} onClick={()=>onSelectDate(ev.date)}
+              style={{
+                width:"100%",
+                display:"flex",alignItems:"flex-start",gap:12,
+                background: isToday ? typeInfo.color+"15" : C.bgDeep,
+                border: `1px solid ${isToday ? typeInfo.color+"80" : C.border}`,
+                borderRadius:10,
+                padding:"10px 12px",
+                marginBottom:6,
+                cursor:"pointer",
+                fontFamily:"inherit",
+                textAlign:"left",
+                opacity: isPast && !isToday ? 0.55 : 1,
+              }}>
+              {/* 日付バッジ */}
+              <div style={{minWidth:46,textAlign:"center",borderRight:`1px solid ${C.border}`,paddingRight:10}}>
+                <div style={{fontSize:9,color:C.textSub,fontWeight:700,letterSpacing:1}}>{d.getMonth()+1}月</div>
+                <div style={{fontSize:20,fontWeight:800,color:isToday?C.gold:C.text,fontFamily:"'JetBrains Mono',monospace",lineHeight:1.1}}>
+                  {d.getDate()}
+                </div>
+                <div style={{fontSize:9,color:d.getDay()===0?C.red:d.getDay()===6?C.blue:C.textSub,fontWeight:700}}>
+                  ({dowName})
+                </div>
+              </div>
+              {/* 内容 */}
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
+                  <span style={{fontSize:13}}>{typeInfo.icon}</span>
+                  <span style={{fontSize:12,color:typeInfo.color,fontWeight:700}}>{typeInfo.label}</span>
+                  {isToday && <span style={{fontSize:9,background:C.gold,color:C.bgDeep,fontWeight:800,padding:"1px 6px",borderRadius:4,letterSpacing:1}}>TODAY</span>}
+                </div>
+                {ev.note ? (
+                  <div style={{fontSize:12,color:C.text,lineHeight:1.5,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
+                    {ev.note}
+                  </div>
+                ) : (
+                  <div style={{fontSize:11,color:C.textSub,fontStyle:"italic"}}>（メモなし）</div>
+                )}
+                {ev.by && (
+                  <div style={{fontSize:9,color:C.textSub,marginTop:4,letterSpacing:1}}>
+                    登録: {ev.by === "owner" ? "親方" : "職長"}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        })
       )}
     </div>
   );
