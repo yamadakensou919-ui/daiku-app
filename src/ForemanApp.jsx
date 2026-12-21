@@ -41,9 +41,19 @@ export default function ForemanApp({ user, ownerUid, foremanInfo }) {
     return unsub;
   }, [ownerUid]);
 
-  // 担当現場を抽出
-  const myForeman = (ownerData?.foremen || []).find(f => f.uid === user.uid);
-  const assignedSiteIds = myForeman?.assignedSites || [];
+  // 担当現場を抽出（フォールバック順: foremanLink → 親方データの uid マッチ → inviteCode マッチ）
+  let assignedSiteIds = foremanInfo?.assignedSites || [];
+  if (assignedSiteIds.length === 0) {
+    const byUid = (ownerData?.foremen || []).find(f => f.uid === user.uid);
+    if (byUid?.assignedSites?.length) {
+      assignedSiteIds = byUid.assignedSites;
+    } else if (foremanInfo?.inviteCode) {
+      const byCode = (ownerData?.foremen || []).find(f => f.inviteCode === foremanInfo.inviteCode);
+      if (byCode?.assignedSites) assignedSiteIds = byCode.assignedSites;
+    }
+  }
+  const myForeman = (ownerData?.foremen || []).find(f => f.uid === user.uid)
+    || (ownerData?.foremen || []).find(f => f.inviteCode === foremanInfo?.inviteCode);
   const mySites = (ownerData?.sites || []).filter(s => assignedSiteIds.includes(s.id));
 
   if (loading) {

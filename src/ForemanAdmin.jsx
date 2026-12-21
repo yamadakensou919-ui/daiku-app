@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { db, doc, setDoc, updateDoc, deleteDoc } from "./firebase";
+import { useState, useEffect } from "react";
+import { db, doc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs } from "./firebase";
 
 // 山田建装 ブランドカラー
 const C = {
@@ -39,6 +39,37 @@ export default function ForemanAdmin({ ownerUid, foremen, setForemen, sites, onT
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
+  // foremanLink と foremen[] の自動同期
+  // 職長が登録完了すると foremanLink/{uid} に記録される。親方データ側の foremen[].uid は
+  // Rules の関係で職長が書き込めないため、親方側で foremanLink を走査して uid を反映する。
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const q = query(collection(db, "foremanLink"), where("ownerUid", "==", ownerUid));
+        const snap = await getDocs(q);
+        if (cancelled) return;
+        const links = [];
+        snap.forEach(d => links.push({ uid: d.id, ...d.data() }));
+        if (links.length === 0) return;
+        let changed = false;
+        const next = (foremen || []).map(f => {
+          if (f.uid) return f; // 既に紐付け済み
+          const link = links.find(l => l.inviteCode === f.inviteCode);
+          if (link) {
+            changed = true;
+            return { ...f, uid: link.uid, inviteCode: null, activatedAt: link.createdAt || Date.now() };
+          }
+          return f;
+        });
+        if (changed) setForemen(next);
+      } catch (e) {
+        console.warn("foremanLink sync failed:", e);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [ownerUid, foremen.length]); // foremen.length だけに依存（毎回走ると無限ループ）
+
   const openAdd = () => { setShowAdd(true); setEditingId(null); };
 
   const saveNewForeman = async (name, assignedSites) => {
@@ -71,8 +102,18 @@ export default function ForemanAdmin({ ownerUid, foremen, setForemen, sites, onT
     }
   };
 
-  const updateForeman = (id, patch) => {
-    setForemen((foremen||[]).map(f => f.id === id ? { ...f, ...patch } : f));
+  const updateForeman = async (id, patch) => {
+    const updated = (foremen||[]).map(f => f.id === id ? { ...f, ...patch } : f);
+    setForemen(updated);
+    // 担当現場を変更した場合、foremanLink/{uid} も同期
+    const f = updated.find(x => x.id === id);
+    if (f?.uid && patch.assignedSites) {
+      try {
+        await updateDoc(doc(db, "foremanLink", f.uid), { assignedSites: patch.assignedSites });
+      } catch (e) {
+        console.warn("foremanLink update failed:", e);
+      }
+    }
   };
 
   const removeForeman = async (f) => {

@@ -74,31 +74,41 @@ export default function ForemanSignup({ onBack }) {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       const newUid = cred.user.uid;
 
-      // 2. foremanLink に紐付け情報を書き込み
+      // 2. foremanLink に紐付け情報を書き込み（assignedSites・inviteCode も含める）
+      // → 親方画面はこれを購読することで、新規登録された職長を検出できる
       await setDoc(doc(db, "foremanLink", newUid), {
         ownerUid: inviteData.ownerUid,
         name: inviteData.foremanName,
+        assignedSites: inviteData.assignedSites || [],
+        inviteCode: inviteData.code,
         createdAt: Date.now(),
       });
 
-      // 3. 親方データの foremen[] 配列から該当エントリを更新（uid を書き込む）
-      const ownerSnap = await getDoc(doc(db, "users", inviteData.ownerUid, "data", "main"));
-      if (ownerSnap.exists()) {
-        const ownerData = ownerSnap.data();
-        const foremen = (ownerData.foremen || []).map(f =>
-          f.inviteCode === inviteData.code
-            ? { ...f, uid: newUid, inviteCode: null, activatedAt: Date.now() }
-            : f
-        );
-        await updateDoc(doc(db, "users", inviteData.ownerUid, "data", "main"), { foremen, updatedAt: Date.now() });
-      }
-
-      // 4. 招待コードを used にマーク
+      // 3. 招待コードを used にマーク（Rules で認証済みなら更新可）
       await updateDoc(doc(db, "invites", inviteData.code), {
         used: true,
         usedBy: newUid,
         usedAt: Date.now(),
       });
+
+      // 4. 親方データの foremen[] 配列から該当エントリを更新（uid を書き込む）
+      // → Firestore Rules で職長は親方データに書き込めないので、ここは失敗する想定。
+      //    親方側のアプリが foremanLink を監視して自動反映するため、失敗しても問題ない。
+      try {
+        const ownerSnap = await getDoc(doc(db, "users", inviteData.ownerUid, "data", "main"));
+        if (ownerSnap.exists()) {
+          const ownerData = ownerSnap.data();
+          const foremen = (ownerData.foremen || []).map(f =>
+            f.inviteCode === inviteData.code
+              ? { ...f, uid: newUid, inviteCode: null, activatedAt: Date.now() }
+              : f
+          );
+          await updateDoc(doc(db, "users", inviteData.ownerUid, "data", "main"), { foremen, updatedAt: Date.now() });
+        }
+      } catch (e) {
+        // Rules で拒否されても OK（foremanLink 経由で親方側が自動同期する）
+        console.info("Owner data update skipped by rules (expected):", e.code || e.message);
+      }
 
       // onAuthStateChanged が走って自動的に職長モードへ
     } catch (err) {

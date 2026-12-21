@@ -15,6 +15,10 @@ import {
   deleteDoc,
   onSnapshot,
   serverTimestamp,
+  collection,
+  query,
+  where,
+  getDocs,
 } from "firebase/firestore";
 
 // Firebase Console → プロジェクト設定 → マイアプリ（daiku-app-web）の設定
@@ -42,4 +46,8 @@ export {
   deleteDoc,
   onSnapshot,
   serverTimestamp,
+  collection,
+  query,
+  where,
+  getDocs,
 };
