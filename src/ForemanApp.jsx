@@ -134,34 +134,39 @@ function Placeholder({ title }) {
   );
 }
 
+// 定数（親方アプリの App.jsx と揃える）
+const TARGET_PROFIT_RATE = 0.30;   // 粗利目標率 30%
+const TARGET_LABOR_UNIT = 15000;   // 1人工あたり基準額（円）
+
+// 税抜請負金額から目標人工数を計算（App.jsx の calcTargetDays と同じ式）
+function calcTargetDays(contract) {
+  const c = +contract || 0;
+  if (c <= 0) return 0;
+  return Math.round(c * (1 - TARGET_PROFIT_RATE) / TARGET_LABOR_UNIT * 10) / 10;
+}
+
 // ─────────────────────────────────────────────────────────
 // 進捗ビュー（担当現場ごとの目標人工と消化を表示）
 // ─────────────────────────────────────────────────────────
 function ProgressView({ sites, ownerData }) {
   const attendance = ownerData?.attendance || {};
-  const employees = ownerData?.employees || [];
-  const subs = ownerData?.subcontractors || [];
 
   return (
     <div>
       {sites.map(s => {
-        // この現場の目標人工（30%利益率から逆算：契約金額 / (従業員平均日当 / 0.3)）
-        // ただし、より素直に s.targetDays があればそれを使い、なければ契約金額ベースで仮算出
-        let targetDays = s.targetDays;
-        if (!targetDays && s.contract) {
-          // 平均日当（固定値 or 従業員平均）
-          const avgWage = employees.length > 0 ? employees.reduce((sum,e)=>sum+(e.dailyWage||18000),0)/employees.length : 18000;
-          targetDays = Math.round(s.contract * 0.3 / avgWage);
-        }
+        // 目標人工: 契約金額 × 70% ÷ 15,000円/人工
+        const targetDays = calcTargetDays(s.contract);
 
         // 消化人工: attendance から該当現場の人工を合計
+        // 従業員は hours フィールド、外注は count フィールドに人工数が入っている
         let consumed = 0;
         Object.values(attendance).forEach(day => {
-          (day.employees||[]).forEach(r => { if (r.siteId === s.id) consumed += (r.nin || 0); });
-          (day.subcontractors||[]).forEach(r => { if (r.siteId === s.id) consumed += (r.nin || 0); });
+          (day.employees||[]).forEach(r => { if (r.siteId === s.id) consumed += (+r.hours || 0); });
+          (day.subcontractors||[]).forEach(r => { if (r.siteId === s.id) consumed += (+r.count || 0); });
         });
+        consumed = Math.round(consumed * 10) / 10;
 
-        const remaining = Math.max(0, (targetDays||0) - consumed);
+        const remaining = Math.max(0, targetDays - consumed);
         const rate = targetDays > 0 ? Math.min(100, (consumed / targetDays) * 100) : 0;
         const rateColor = rate >= 100 ? C.red : rate >= 85 ? C.orange : C.green;
 
@@ -187,7 +192,7 @@ function ProgressView({ sites, ownerData }) {
             </div>
 
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
-              <StatMini label="目標人工" value={targetDays || "-"} suffix="人工" color={C.gold}/>
+              <StatMini label="目標人工" value={targetDays > 0 ? targetDays.toFixed(1) : "-"} suffix="人工" color={C.gold}/>
               <StatMini label="消化" value={consumed.toFixed(1)} suffix="人工" color={C.text}/>
               <StatMini label="残り" value={remaining.toFixed(1)} suffix="人工" color={remaining>0?C.green:C.red}/>
             </div>
