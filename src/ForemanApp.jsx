@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { auth, db, signOut, doc, onSnapshot } from "./firebase";
 import ForemanCalendar from "./ForemanCalendar";
-import ForemanTasks from "./ForemanTasks";
 
 const C = {
   bg: "#0b0e17",
@@ -27,7 +26,7 @@ const C = {
 export default function ForemanApp({ user, ownerUid, foremanInfo }) {
   const [ownerData, setOwnerData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState("progress"); // progress | calendar | tasks
+  const [tab, setTab] = useState("progress"); // progress | calendar
 
   useEffect(() => {
     if (!ownerUid) return;
@@ -87,8 +86,7 @@ export default function ForemanApp({ user, ownerUid, foremanInfo }) {
       {/* タブ切替 */}
       <div style={{display:"flex",padding:"10px 10px 0",gap:6,maxWidth:720,margin:"0 auto"}}>
         <TabBtn active={tab==="progress"} onClick={()=>setTab("progress")}>📊 進捗</TabBtn>
-        <TabBtn active={tab==="calendar"} onClick={()=>setTab("calendar")}>📅 カレンダー</TabBtn>
-        <TabBtn active={tab==="tasks"} onClick={()=>setTab("tasks")}>📝 今日のタスク</TabBtn>
+        <TabBtn active={tab==="calendar"} onClick={()=>setTab("calendar")}>📅 カレンダー・計画</TabBtn>
       </div>
 
       {/* 中身 */}
@@ -106,11 +104,7 @@ export default function ForemanApp({ user, ownerUid, foremanInfo }) {
         )}
 
         {mySites.length > 0 && tab === "calendar" && (
-          <ForemanCalendar sites={mySites} user={user} byRole="foreman" />
-        )}
-
-        {mySites.length > 0 && tab === "tasks" && (
-          <ForemanTasks sites={mySites} user={user} ownerData={ownerData} byRole="foreman" isOwner={false} />
+          <ForemanCalendar sites={mySites} user={user} ownerData={ownerData} byRole="foreman" />
         )}
       </div>
     </div>
