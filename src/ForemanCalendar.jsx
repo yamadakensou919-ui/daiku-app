@@ -27,9 +27,9 @@ function calcTargetDays(contract) {
 
 // イベントタイプ定義
 const EVENT_TYPES = [
-  { id: "onsite",     label: "現場イン",       color: "#5fb878", icon: "🟢", canWork: true  },
-  { id: "inspection", label: "立ち会い必須",   color: "#e08856", icon: "🟡", canWork: true  },
-  { id: "leave",      label: "現場を抜ける",   color: "#e26969", icon: "🔴", canWork: false },
+  { id: "onsite",     label: "予定あり",       color: "#5fb878", icon: "🟢", canWork: true  },
+  { id: "inspection", label: "立ち会い必須",   color: "#e26969", icon: "🔴", canWork: true  },
+  { id: "leave",      label: "現場を抜ける",   color: "#5ba8d4", icon: "🔵", canWork: false },
   { id: "holiday",    label: "休み",           color: "#6b7389", icon: "⚪️", canWork: false },
 ];
 
