@@ -37,6 +37,34 @@ function getEventTypeInfo(typeId) {
   return EVENT_TYPES.find(t => t.id === typeId) || EVENT_TYPES[0];
 }
 
+// 既存データ(type: string) と 新データ(types: array) 両対応
+function getTypes(ev) {
+  if (!ev) return [];
+  if (Array.isArray(ev.types) && ev.types.length > 0) return ev.types;
+  if (ev.type) return [ev.type];
+  return [];
+}
+
+// 複数タイプで作業できる日かを判定（leave / holiday のどれかが含まれると作業不可）
+function canWorkWithTypes(types) {
+  if (!types || types.length === 0) return true;
+  return !types.some(t => {
+    const info = getEventTypeInfo(t);
+    return info.canWork === false;
+  });
+}
+
+// 表示用の主色（最初に見つかった非グレーのタイプの色、優先: 立会 > 抜け > 休み > 予定あり）
+function getPrimaryColor(types) {
+  if (!types || types.length === 0) return null;
+  // 優先度順
+  const priority = ["inspection", "leave", "holiday", "onsite"];
+  for (const p of priority) {
+    if (types.includes(p)) return getEventTypeInfo(p).color;
+  }
+  return getEventTypeInfo(types[0]).color;
+}
+
 function ymStr(y, m) {
   return `${y}-${String(m+1).padStart(2,"0")}`;
 }
@@ -142,17 +170,22 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
     setViewYM(ymStr(d.getFullYear(), d.getMonth()));
   };
 
-  const saveEvent = async (date, type, note, plannedNin) => {
+  const saveEvent = async (date, types, note, plannedNin) => {
     if (!selectedSiteId) return;
+    if (!types || types.length === 0) {
+      // タイプ未選択は削除扱い
+      return removeEvent(date);
+    }
     const id = `${selectedSiteId}_${date}`;
-    const typeInfo = getEventTypeInfo(type);
+    const canWork = canWorkWithTypes(types);
     try {
       await setDoc(doc(db, "siteCalendar", id), {
         siteId: selectedSiteId,
         date,
-        type,
+        types,                      // 新フィールド（配列）
+        type: types[0],             // 旧フィールドも入れて後方互換
         note: note || "",
-        plannedNin: typeInfo.canWork ? (+plannedNin || 0) : 0,
+        plannedNin: canWork ? (+plannedNin || 0) : 0,
         by: byRole,
         byUid: user?.uid || "",
         updatedAt: Date.now(),
@@ -230,7 +263,8 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
             const dow = idx % 7;
             const isToday = date === today;
             const ev = events[date];
-            const typeInfo = ev ? getEventTypeInfo(ev.type) : null;
+            const types = getTypes(ev);
+            const primaryColor = getPrimaryColor(types);
             const nin = ev && (+ev.plannedNin > 0) ? +ev.plannedNin : 0;
             return (
               <button
@@ -238,8 +272,8 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                 onClick={()=>setSelectedDate(date)}
                 style={{
                   aspectRatio:"1",
-                  background: ev ? typeInfo.color + "33" : C.bgDeep,
-                  border: isToday ? `2px solid ${C.gold}` : `1px solid ${ev ? typeInfo.color + "66" : C.border}`,
+                  background: primaryColor ? primaryColor + "33" : C.bgDeep,
+                  border: isToday ? `2px solid ${C.gold}` : `1px solid ${primaryColor ? primaryColor + "66" : C.border}`,
                   borderRadius: 8,
                   cursor: "pointer",
                   position: "relative",
@@ -253,9 +287,11 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                   overflow: "hidden",
                 }}
               >
-                <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:2,marginTop:1}}>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:1,marginTop:1,flexWrap:"wrap",lineHeight:1}}>
                   <span style={{fontSize:12, fontWeight:isToday?800:600, lineHeight:1}}>{d}</span>
-                  {ev && <span style={{fontSize:8, lineHeight:1}}>{typeInfo.icon}</span>}
+                  {types.map(t => (
+                    <span key={t} style={{fontSize:7, lineHeight:1}}>{getEventTypeInfo(t).icon}</span>
+                  ))}
                 </div>
                 {nin > 0 && (
                   <div style={{fontSize:10,fontWeight:800,color:C.gold,fontFamily:"'JetBrains Mono',monospace",lineHeight:1,marginBottom:2}}>
@@ -370,7 +406,8 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
         </div>
       ) : (
         monthEvents.map(ev => {
-          const typeInfo = getEventTypeInfo(ev.type);
+          const types = getTypes(ev);
+          const primaryColor = getPrimaryColor(types) || C.textSub;
           const d = new Date(ev.date);
           const dowName = ["日","月","火","水","木","金","土"][d.getDay()];
           const isPast = ev.date < today;
@@ -381,8 +418,8 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
               style={{
                 width:"100%",
                 display:"flex",alignItems:"flex-start",gap:12,
-                background: isToday ? typeInfo.color+"15" : C.bgDeep,
-                border: `1px solid ${isToday ? typeInfo.color+"80" : C.border}`,
+                background: isToday ? primaryColor+"15" : C.bgDeep,
+                border: `1px solid ${isToday ? primaryColor+"80" : C.border}`,
                 borderRadius:10,
                 padding:"10px 12px",
                 marginBottom:6,
@@ -402,8 +439,15 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
               </div>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4,flexWrap:"wrap"}}>
-                  <span style={{fontSize:13}}>{typeInfo.icon}</span>
-                  <span style={{fontSize:12,color:typeInfo.color,fontWeight:700}}>{typeInfo.label}</span>
+                  {types.map(t => {
+                    const info = getEventTypeInfo(t);
+                    return (
+                      <span key={t} style={{display:"inline-flex",alignItems:"center",gap:3,background:info.color+"22",color:info.color,fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:6}}>
+                        <span>{info.icon}</span>
+                        <span>{info.label}</span>
+                      </span>
+                    );
+                  })}
                   {nin > 0 && (
                     <span style={{fontSize:11,background:C.gold+"22",color:C.gold,fontWeight:800,padding:"2px 8px",borderRadius:6,letterSpacing:0.5,fontFamily:"'JetBrains Mono',monospace"}}>
                       {nin}人工
@@ -433,25 +477,36 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
 }
 
 // ─────────────────────────────────────────────────────────
-// 日付編集モーダル（タイプ + 予定人工 + メモ）
+// 日付編集モーダル（タイプ複数選択 + 予定人工 + メモ）
 // ─────────────────────────────────────────────────────────
 function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin = 0 }) {
-  const [type, setType] = useState(existing?.type || "onsite");
+  const [types, setTypes] = useState(() => {
+    const t = getTypes(existing);
+    return t.length > 0 ? t : ["onsite"];
+  });
   const [note, setNote] = useState(existing?.note || "");
   const [ninStr, setNinStr] = useState(() => {
     if (existing && typeof existing.plannedNin === "number") return String(existing.plannedNin);
     return "";
   });
 
-  const typeInfo = getEventTypeInfo(type);
-  const canWork = typeInfo.canWork;
+  const canWork = canWorkWithTypes(types);
+  const nonWorkLabel = types
+    .map(t => getEventTypeInfo(t))
+    .filter(info => !info.canWork)
+    .map(info => info.label)
+    .join(" / ");
 
   const d = new Date(date);
   const dowName = ["日","月","火","水","木","金","土"][d.getDay()];
 
+  const toggleType = (id) => {
+    setTypes(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
   const handleSave = () => {
     const num = canWork ? (parseFloat(ninStr) || 0) : 0;
-    onSave(date, type, note, num);
+    onSave(date, types, note, num);
   };
 
   return (
@@ -471,29 +526,48 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
         </div>
 
         <div style={{marginBottom:14}}>
-          <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>タイプ</label>
+          <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>
+            タイプ（複数選択可）
+          </label>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-            {EVENT_TYPES.map(t => (
-              <button key={t.id} onClick={()=>setType(t.id)}
-                style={{
-                  background: type===t.id ? t.color+"33" : C.bgDeep,
-                  border: `1.5px solid ${type===t.id ? t.color : C.border}`,
-                  borderRadius: 10,
-                  padding: "10px 8px",
-                  fontSize: 13,
-                  fontWeight: type===t.id ? 700 : 500,
-                  color: type===t.id ? t.color : C.text,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  textAlign: "left",
-                }}>
-                <span style={{marginRight:6}}>{t.icon}</span>{t.label}
-              </button>
-            ))}
+            {EVENT_TYPES.map(t => {
+              const selected = types.includes(t.id);
+              return (
+                <button key={t.id} onClick={()=>toggleType(t.id)}
+                  style={{
+                    background: selected ? t.color+"33" : C.bgDeep,
+                    border: `1.5px solid ${selected ? t.color : C.border}`,
+                    borderRadius: 10,
+                    padding: "10px 8px",
+                    fontSize: 13,
+                    fontWeight: selected ? 700 : 500,
+                    color: selected ? t.color : C.text,
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                    textAlign: "left",
+                    display:"flex",
+                    alignItems:"center",
+                    gap:8,
+                  }}>
+                  <span style={{
+                    display:"inline-flex",alignItems:"center",justifyContent:"center",
+                    width:18,height:18,borderRadius:4,
+                    border:`1.5px solid ${selected?t.color:C.border}`,
+                    background: selected ? t.color : "transparent",
+                    color: C.bgDeep, fontSize:12, fontWeight:900, lineHeight:1,
+                  }}>{selected ? "✓" : ""}</span>
+                  <span style={{marginRight:4}}>{t.icon}</span>
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
           </div>
+          {types.length === 0 && (
+            <div style={{marginTop:8,fontSize:11,color:C.red}}>※ 少なくとも1つ選んでください（保存時に削除扱いになります）</div>
+          )}
         </div>
 
-        {/* 予定人工数（作業できるタイプのみ） */}
+        {/* 予定人工数（作業できる組み合わせのみ） */}
         {canWork ? (
           <div style={{marginBottom:14}}>
             <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>
@@ -517,7 +591,7 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
           </div>
         ) : (
           <div style={{marginBottom:14,background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px",fontSize:12,color:C.textSub}}>
-            ※ {typeInfo.label}の日は自動で 0人工 として扱われます
+            ※ {nonWorkLabel} が含まれる日は自動で 0人工 として扱われます
           </div>
         )}
 
