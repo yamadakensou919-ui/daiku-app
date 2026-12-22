@@ -25,6 +25,9 @@ function calcTargetDays(contract) {
   return Math.round(c * (1 - TARGET_PROFIT_RATE) / TARGET_LABOR_UNIT * 10) / 10;
 }
 
+// 他現場のドット色パレット（現場ごとに割り当て）
+const SITE_PALETTE = ["#d4a853", "#5ba8d4", "#9b7de8", "#5cc98a", "#e08856", "#d4b853"];
+
 // イベントタイプ定義
 const EVENT_TYPES = [
   { id: "onsite",     label: "予定あり",       color: "#5fb878", icon: "🟢", canWork: true  },
@@ -97,8 +100,20 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
   const now = new Date();
   const [viewYM, setViewYM] = useState(ymStr(now.getFullYear(), now.getMonth()));
   const [events, setEvents] = useState({});
+  const [otherEventsByDate, setOtherEventsByDate] = useState({}); // {date: [{site, ev}]}
   const [selectedDate, setSelectedDate] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const siteIdsKey = sites.map(s => s.id).join(",");
+
+  // 現場ごとの色マップ（selectedSiteId は含まない、他現場のみ）
+  const siteColors = useMemo(() => {
+    const map = {};
+    sites.filter(s => s.id !== selectedSiteId).forEach((s, i) => {
+      map[s.id] = SITE_PALETTE[i % SITE_PALETTE.length];
+    });
+    return map;
+  }, [siteIdsKey, selectedSiteId]);
 
   useEffect(() => {
     if (!selectedSiteId && sites?.length > 0) setSelectedSiteId(sites[0].id);
@@ -123,6 +138,33 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
     });
     return unsub;
   }, [selectedSiteId]);
+
+  // 他現場のカレンダー購読（ブッキング確認用）
+  useEffect(() => {
+    const otherSites = sites.filter(s => s.id !== selectedSiteId);
+    if (otherSites.length === 0) { setOtherEventsByDate({}); return; }
+
+    const bySite = {}; // siteId -> { site, events }
+    const unsubs = otherSites.map(site => {
+      bySite[site.id] = { site, events: {} };
+      const q = query(collection(db, "siteCalendar"), where("siteId", "==", site.id));
+      return onSnapshot(q, (snap) => {
+        const siteEvents = {};
+        snap.forEach(d => { const data = d.data(); if (data?.date) siteEvents[data.date] = data; });
+        bySite[site.id] = { site, events: siteEvents };
+        // 平坦化して日付ごとにまとめる
+        const byDate = {};
+        Object.values(bySite).forEach(({site: s, events: evs}) => {
+          Object.values(evs).forEach(ev => {
+            if (!byDate[ev.date]) byDate[ev.date] = [];
+            byDate[ev.date].push({ site: s, ev });
+          });
+        });
+        setOtherEventsByDate(byDate);
+      });
+    });
+    return () => unsubs.forEach(u => u());
+  }, [selectedSiteId, siteIdsKey]);
 
   const [y, m] = parseYM(viewYM);
   const dim = daysInMonth(y, m);
@@ -266,6 +308,7 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
             const types = getTypes(ev);
             const primaryColor = getPrimaryColor(types);
             const nin = ev && (+ev.plannedNin > 0) ? +ev.plannedNin : 0;
+            const others = otherEventsByDate[date] || [];
             return (
               <button
                 key={date}
@@ -294,8 +337,21 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                   ))}
                 </div>
                 {nin > 0 && (
-                  <div style={{fontSize:10,fontWeight:800,color:C.gold,fontFamily:"'JetBrains Mono',monospace",lineHeight:1,marginBottom:2}}>
+                  <div style={{fontSize:9,fontWeight:800,color:C.gold,fontFamily:"'JetBrains Mono',monospace",lineHeight:1}}>
                     {nin}<span style={{fontSize:7,marginLeft:1}}>人</span>
+                  </div>
+                )}
+                {/* 他現場のドット（ブッキング確認） */}
+                {others.length > 0 && (
+                  <div style={{display:"flex",gap:2,marginBottom:1,flexWrap:"wrap",justifyContent:"center",lineHeight:1}}>
+                    {others.slice(0, 4).map(({ site }) => (
+                      <span key={site.id}
+                        title={site.name}
+                        style={{width:5,height:5,borderRadius:1,background:siteColors[site.id] || C.textSub,display:"inline-block"}}/>
+                    ))}
+                    {others.length > 4 && (
+                      <span style={{fontSize:7,color:C.textSub,lineHeight:1}}>+{others.length-4}</span>
+                    )}
                   </div>
                 )}
               </button>
@@ -304,8 +360,8 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
         </div>
       </div>
 
-      {/* 凡例 */}
-      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
+      {/* タイプ凡例 */}
+      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:8}}>
         {EVENT_TYPES.map(t => (
           <div key={t.id} style={{display:"flex",alignItems:"center",gap:4,fontSize:11,color:C.textSub,background:C.bgCard,padding:"4px 10px",borderRadius:8,border:`1px solid ${C.border}`}}>
             <span>{t.icon}</span>
@@ -313,6 +369,19 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
           </div>
         ))}
       </div>
+
+      {/* 他現場凡例（複数現場担当時のみ） */}
+      {sites.length > 1 && (
+        <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12,alignItems:"center"}}>
+          <span style={{fontSize:10,color:C.textSub,fontWeight:700,letterSpacing:1}}>他現場:</span>
+          {sites.filter(s => s.id !== selectedSiteId).map(s => (
+            <div key={s.id} style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:C.textSub,background:C.bgCard,padding:"3px 8px",borderRadius:6,border:`1px solid ${C.border}`}}>
+              <span style={{width:7,height:7,borderRadius:2,background:siteColors[s.id],display:"inline-block"}}/>
+              <span>{s.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {loading && <div style={{textAlign:"center",color:C.textSub,fontSize:11,padding:8}}>⏳ カレンダー読み込み中...</div>}
 
@@ -328,6 +397,8 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
           onRemove={removeEvent}
           onClose={()=>setSelectedDate(null)}
           suggestedNin={Math.max(0, unplanned)}
+          otherSiteEvents={otherEventsByDate[selectedDate] || []}
+          siteColors={siteColors}
         />
       )}
     </div>
@@ -479,7 +550,7 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
 // ─────────────────────────────────────────────────────────
 // 日付編集モーダル（タイプ複数選択 + 予定人工 + メモ）
 // ─────────────────────────────────────────────────────────
-function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin = 0 }) {
+function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin = 0, otherSiteEvents = [], siteColors = {} }) {
   const [types, setTypes] = useState(() => {
     const t = getTypes(existing);
     return t.length > 0 ? t : ["onsite"];
@@ -524,6 +595,48 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
           <button onClick={onClose}
             style={{background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:14,padding:"6px 12px",borderRadius:8,cursor:"pointer"}}>✕</button>
         </div>
+
+        {/* 他現場の予定（ブッキング確認用） */}
+        {otherSiteEvents.length > 0 && (
+          <div style={{marginBottom:14,background:C.bgDeep,border:`1px solid ${C.orange}40`,borderLeft:`3px solid ${C.orange}`,borderRadius:10,padding:"10px 12px"}}>
+            <div style={{fontSize:10,color:C.orange,letterSpacing:1,fontWeight:700,marginBottom:6}}>
+              ⚠ この日の他現場の予定
+            </div>
+            {otherSiteEvents.map(({ site, ev }, idx) => {
+              const otherTypes = getTypes(ev);
+              const otherNin = +ev.plannedNin || 0;
+              const color = siteColors[site.id] || C.textSub;
+              return (
+                <div key={idx} style={{display:"flex",alignItems:"flex-start",gap:8,padding:"6px 0",borderTop: idx > 0 ? `1px dashed ${C.border}` : "none"}}>
+                  <span style={{width:8,height:8,borderRadius:2,background:color,display:"inline-block",flexShrink:0,marginTop:5}}/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:2}}>{site.name}</div>
+                    <div style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}>
+                      {otherTypes.map(t => {
+                        const info = getEventTypeInfo(t);
+                        return (
+                          <span key={t} style={{display:"inline-flex",alignItems:"center",gap:3,background:info.color+"22",color:info.color,fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:4}}>
+                            <span>{info.icon}</span><span>{info.label}</span>
+                          </span>
+                        );
+                      })}
+                      {otherNin > 0 && (
+                        <span style={{fontSize:10,background:C.gold+"22",color:C.gold,fontWeight:800,padding:"1px 6px",borderRadius:4,fontFamily:"'JetBrains Mono',monospace"}}>
+                          {otherNin}人工
+                        </span>
+                      )}
+                    </div>
+                    {ev.note && (
+                      <div style={{fontSize:10,color:C.textSub,marginTop:3,lineHeight:1.4,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
+                        📝 {ev.note}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div style={{marginBottom:14}}>
           <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>
