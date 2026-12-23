@@ -302,22 +302,22 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
       </div>
 
       {/* カレンダーグリッド */}
-      <div style={{background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:14,padding:10,marginBottom:12}}>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:4,marginBottom:6}}>
+      <div style={{background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:14,padding:6,marginBottom:12}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:2,marginBottom:4}}>
           {["日","月","火","水","木","金","土"].map((d,i)=>(
             <div key={d} style={{
               textAlign:"center",
-              fontSize:11,
+              fontSize:12,
               color:i===0?C.red:i===6?C.blue:C.textSub,
               fontWeight:800,
-              padding:"6px 0",
+              padding:"8px 0",
               background:i===0?C.red+"10":i===6?C.blue+"10":"transparent",
               borderRadius:6,
               letterSpacing:1,
             }}>{d}</div>
           ))}
         </div>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:4}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:2}}>
           {grid.map((d, idx) => {
             if (d === null) return <div key={`e${idx}`} style={{aspectRatio:"1",background:"transparent"}}/>;
             const date = dateStr(y, m, d);
@@ -337,77 +337,87 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                 key={date}
                 onClick={()=>setSelectedDate(date)}
                 style={{
-                  minHeight: 62,
+                  minHeight: 92,
                   background: primaryColor
-                    ? `linear-gradient(145deg, ${primaryColor}25, ${primaryColor}45)`
-                    : isToday ? C.gold + "15" : (weekendTint || C.bgDeep),
-                  border: isToday
-                    ? `2px solid ${C.gold}`
-                    : `1px solid ${primaryColor ? primaryColor + "80" : C.border}`,
-                  boxShadow: isToday ? `inset 0 0 10px ${C.gold}30` : "none",
-                  borderRadius: 8,
+                    ? `linear-gradient(145deg, ${primaryColor}22, ${primaryColor}40)`
+                    : isToday ? C.gold + "10" : (weekendTint || C.bgDeep),
+                  border: `1px solid ${primaryColor ? primaryColor + "80" : C.border}`,
+                  borderRadius: 10,
                   cursor: "pointer",
                   position: "relative",
-                  padding: "4px 2px 3px",
+                  padding: "6px 5px 5px",
                   fontFamily: "inherit",
                   display: "flex",
                   flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 2,
+                  alignItems: "stretch",
+                  justifyContent: "flex-start",
                   color: dow === 0 ? C.red : dow === 6 ? C.blue : C.text,
                   overflow: "hidden",
+                  gap: 3,
                 }}
               >
                 {/* 他現場ドット: 右上の角 */}
                 {others.length > 0 && (
-                  <div style={{position:"absolute",top:3,right:3,display:"flex",gap:1.5,alignItems:"center"}}>
+                  <div style={{position:"absolute",top:6,right:6,display:"flex",gap:2,alignItems:"center"}}>
                     {others.slice(0, 3).map(({ site }) => (
                       <span key={site.id}
                         title={site.name}
-                        style={{width:5,height:5,borderRadius:"50%",background:siteColors[site.id] || C.textSub,display:"inline-block"}}/>
+                        style={{width:6,height:6,borderRadius:"50%",background:siteColors[site.id] || C.textSub,display:"inline-block"}}/>
                     ))}
                     {others.length > 3 && (
-                      <span style={{fontSize:7,color:C.textSub,lineHeight:1,fontWeight:700}}>+{others.length-3}</span>
+                      <span style={{fontSize:8,color:C.textSub,lineHeight:1,fontWeight:700}}>+{others.length-3}</span>
                     )}
                   </div>
                 )}
 
-                {/* 日付: 大きくはっきり */}
-                <div style={{
-                  fontSize: 15,
-                  fontWeight: isToday ? 800 : 600,
-                  lineHeight: 1,
-                  fontFamily: "'JetBrains Mono',monospace",
-                }}>{d}</div>
-
-                {/* タイプアイコン: 中央に大きく */}
-                {types.length > 0 ? (
-                  <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:2,lineHeight:1}}>
-                    {types.map(t => (
-                      <span key={t} style={{fontSize: 13, lineHeight:1}}>{getEventTypeInfo(t).icon}</span>
-                    ))}
-                  </div>
+                {/* 日付: 左上に大きく（iPhoneカレンダー風） */}
+                {isToday ? (
+                  <div style={{
+                    width: 26, height: 26,
+                    display:"flex",alignItems:"center",justifyContent:"center",
+                    background: C.gold,
+                    borderRadius: "50%",
+                    fontSize: 14, fontWeight: 800,
+                    color: C.bgDeep,
+                    fontFamily: "'JetBrains Mono',monospace",
+                    marginLeft: 2, marginTop: 1,
+                  }}>{d}</div>
                 ) : (
-                  <div style={{height:13}}/>
+                  <div style={{
+                    fontSize: 18,
+                    fontWeight: 700,
+                    lineHeight: 1,
+                    fontFamily: "'JetBrains Mono',monospace",
+                    textAlign: "left",
+                    paddingLeft: 4,
+                    paddingTop: 2,
+                  }}>{d}</div>
                 )}
 
-                {/* 人工数: 下部にバッジ風 */}
-                {nin > 0 ? (
+                {/* タイプアイコン: 中央に大きく */}
+                {types.length > 0 && (
+                  <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:3,flex:1,lineHeight:1}}>
+                    {types.map(t => (
+                      <span key={t} style={{fontSize: 18, lineHeight:1}}>{getEventTypeInfo(t).icon}</span>
+                    ))}
+                  </div>
+                )}
+
+                {/* 人工数: 下部バッジ（横いっぱい） */}
+                {nin > 0 && (
                   <div style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 800,
                     color: C.gold,
                     background: C.gold + "22",
-                    padding: "1px 5px",
-                    borderRadius: 4,
+                    padding: "3px 4px",
+                    borderRadius: 5,
                     lineHeight: 1.1,
                     fontFamily: "'JetBrains Mono',monospace",
+                    textAlign: "center",
                   }}>
-                    {nin}<span style={{fontSize:8,marginLeft:1,fontWeight:600}}>人</span>
+                    {nin}<span style={{fontSize:9,marginLeft:1,fontWeight:600}}>人</span>
                   </div>
-                ) : (
-                  <div style={{height:13}}/>
                 )}
               </button>
             );

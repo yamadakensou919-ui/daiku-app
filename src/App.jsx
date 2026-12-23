@@ -2644,7 +2644,7 @@ export default function App() {
           {tab==="cashflow"&&<CashflowTab sites={sites} employees={employees} subcontractors={subcontractors} attendance={attendance} cashflow={cashflow} setCashflow={setCashflow}/>}
           {tab==="employees"&&<EmployeesTab employees={employees} setEmployees={setEmployees} subcontractors={subcontractors} setSubcontractors={setSubcontractors} attendance={attendance}/>}
           {tab==="foremen"&&<ForemanAdmin ownerUid={user.uid} foremen={foremen} setForemen={setForemen} sites={sites} onToast={showToast}/>}
-          {tab==="calendar"&&<div style={{padding:"16px 14px 100px",maxWidth:720,margin:"0 auto"}}><ForemanCalendar sites={sites} user={user} ownerData={{sites,employees,subcontractors,attendance,cashflow,foremen,calendar,dailyTasks}} byRole="owner"/></div>}
+          {tab==="calendar"&&<div style={{padding:"10px 6px 100px",maxWidth:720,margin:"0 auto"}}><ForemanCalendar sites={sites} user={user} ownerData={{sites,employees,subcontractors,attendance,cashflow,foremen,calendar,dailyTasks}} byRole="owner"/></div>}
         </div>
 
         </div>

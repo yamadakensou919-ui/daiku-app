@@ -90,7 +90,7 @@ export default function ForemanApp({ user, ownerUid, foremanInfo }) {
       </div>
 
       {/* 中身 */}
-      <div style={{padding:"14px",maxWidth:720,margin:"0 auto"}}>
+      <div style={{padding: tab === "calendar" ? "10px 6px" : "14px",maxWidth:720,margin:"0 auto"}}>
         {mySites.length === 0 && (
           <div style={{background:C.bgCard,border:`1px dashed ${C.border}`,borderRadius:14,padding:"40px 20px",textAlign:"center",color:C.textSub}}>
             <div style={{fontSize:40,marginBottom:12}}>🏗</div>
