@@ -28,44 +28,43 @@ function calcTargetDays(contract) {
 // 他現場のドット色パレット（現場ごとに割り当て）
 const SITE_PALETTE = ["#d4a853", "#5ba8d4", "#9b7de8", "#5cc98a", "#e08856", "#d4b853"];
 
-// イベントタイプ定義
+// イベントタイプ定義（通常作業はタイプなしで表現、特別日のみタイプ付与）
 const EVENT_TYPES = [
-  { id: "onsite",     label: "予定あり",       color: "#5fb878", icon: "🟢", canWork: true  },
-  { id: "inspection", label: "立ち会い必須",   color: "#e26969", icon: "🔴", canWork: true  },
-  { id: "leave",      label: "現場を抜ける",   color: "#5ba8d4", icon: "🔵", canWork: false },
+  { id: "inspection", label: "立ち会い",       color: "#e26969", icon: "🔴", canWork: true  },
+  { id: "leave",      label: "抜ける",         color: "#5ba8d4", icon: "🔵", canWork: false },
   { id: "holiday",    label: "休み",           color: "#6b7389", icon: "⚪️", canWork: false },
 ];
 
 function getEventTypeInfo(typeId) {
-  return EVENT_TYPES.find(t => t.id === typeId) || EVENT_TYPES[0];
+  return EVENT_TYPES.find(t => t.id === typeId) || null;
 }
 
-// 既存データ(type: string) と 新データ(types: array) 両対応
+// 既存データ互換：旧 "onsite" (予定あり) は通常作業扱い（タイプ除去）
 function getTypes(ev) {
   if (!ev) return [];
-  if (Array.isArray(ev.types) && ev.types.length > 0) return ev.types;
-  if (ev.type) return [ev.type];
-  return [];
+  let types = [];
+  if (Array.isArray(ev.types) && ev.types.length > 0) types = ev.types;
+  else if (ev.type) types = [ev.type];
+  return types.filter(t => t !== "onsite" && getEventTypeInfo(t));
 }
 
-// 複数タイプで作業できる日かを判定（leave / holiday のどれかが含まれると作業不可）
+// 作業できる日かを判定（leave / holiday のどれかが含まれると作業不可）
 function canWorkWithTypes(types) {
   if (!types || types.length === 0) return true;
   return !types.some(t => {
     const info = getEventTypeInfo(t);
-    return info.canWork === false;
+    return info && info.canWork === false;
   });
 }
 
-// 表示用の主色（最初に見つかった非グレーのタイプの色、優先: 立会 > 抜け > 休み > 予定あり）
+// 表示用の主色（優先: 立会 > 抜け > 休み）
 function getPrimaryColor(types) {
   if (!types || types.length === 0) return null;
-  // 優先度順
-  const priority = ["inspection", "leave", "holiday", "onsite"];
+  const priority = ["inspection", "leave", "holiday"];
   for (const p of priority) {
     if (types.includes(p)) return getEventTypeInfo(p).color;
   }
-  return getEventTypeInfo(types[0]).color;
+  return null;
 }
 
 function ymStr(y, m) {
@@ -328,8 +327,10 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
             const primaryColor = getPrimaryColor(types);
             const nin = ev && (+ev.plannedNin > 0) ? +ev.plannedNin : 0;
             const others = otherEventsByDate[date] || [];
+            // 通常作業（人工数あり・タイプなし）はゴールド薄色
+            const isNormal = nin > 0 && !primaryColor;
             // 週末の薄い背景
-            const weekendTint = !primaryColor && !isToday
+            const weekendTint = !primaryColor && !isToday && !isNormal
               ? (dow === 0 ? C.red + "0d" : dow === 6 ? C.blue + "0d" : C.bgDeep)
               : null;
             return (
@@ -340,8 +341,10 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                   minHeight: 92,
                   background: primaryColor
                     ? `linear-gradient(145deg, ${primaryColor}22, ${primaryColor}40)`
-                    : isToday ? C.gold + "10" : (weekendTint || C.bgDeep),
-                  border: `1px solid ${primaryColor ? primaryColor + "80" : C.border}`,
+                    : isNormal
+                      ? `linear-gradient(145deg, ${C.gold}10, ${C.gold}22)`
+                      : isToday ? C.gold + "10" : (weekendTint || C.bgDeep),
+                  border: `1px solid ${primaryColor ? primaryColor + "80" : isNormal ? C.gold + "40" : C.border}`,
                   borderRadius: 10,
                   cursor: "pointer",
                   position: "relative",
@@ -616,20 +619,18 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
 // 日付編集モーダル（タイプ複数選択 + 予定人工 + メモ）
 // ─────────────────────────────────────────────────────────
 function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin = 0, otherSiteEvents = [], siteColors = {} }) {
-  const [types, setTypes] = useState(() => {
-    const t = getTypes(existing);
-    return t.length > 0 ? t : ["onsite"];
-  });
+  // types: 空=通常作業、inspection/leave/holiday を含む=特別日
+  const [types, setTypes] = useState(() => getTypes(existing));
   const [note, setNote] = useState(existing?.note || "");
   const [ninStr, setNinStr] = useState(() => {
-    if (existing && typeof existing.plannedNin === "number") return String(existing.plannedNin);
+    if (existing && typeof existing.plannedNin === "number" && existing.plannedNin > 0) return String(existing.plannedNin);
     return "";
   });
 
   const canWork = canWorkWithTypes(types);
   const nonWorkLabel = types
     .map(t => getEventTypeInfo(t))
-    .filter(info => !info.canWork)
+    .filter(info => info && !info.canWork)
     .map(info => info.label)
     .join(" / ");
 
@@ -642,6 +643,15 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
 
   const handleSave = () => {
     const num = canWork ? (parseFloat(ninStr) || 0) : 0;
+    // タイプなし && 人工0 は削除扱い
+    if (types.length === 0 && num === 0) {
+      if (existing) {
+        onRemove(date);
+      } else {
+        onClose();
+      }
+      return;
+    }
     onSave(date, types, note, num);
   };
 
@@ -703,11 +713,41 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
           </div>
         )}
 
+        {/* 予定人工数（作業できる日のみ入力） */}
+        {canWork && (
+          <div style={{marginBottom:16}}>
+            <label style={{fontSize:10,color:C.gold,letterSpacing:2,fontWeight:700,marginBottom:8,display:"block"}}>
+              👷 予定人工（通常作業）
+            </label>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <input type="number" step="0.5" min="0" value={ninStr} onChange={e=>setNinStr(e.target.value)}
+                placeholder="0"
+                style={{flex:1,background:C.bgDeep,border:`1.5px solid ${C.gold}40`,borderRadius:10,padding:"14px",fontSize:28,color:C.gold,outline:"none",boxSizing:"border-box",fontFamily:"'JetBrains Mono',monospace",textAlign:"center",fontWeight:800}}/>
+              <span style={{fontSize:14,color:C.textSub,fontWeight:700}}>人工</span>
+            </div>
+            <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
+              {[0.5, 1, 2, 3, 4, 5].map(n => (
+                <button key={n} onClick={()=>setNinStr(String(n))}
+                  style={{flex:1,background:ninStr===String(n)?C.gold+"33":C.bgDeep,border:`1px solid ${ninStr===String(n)?C.gold+"80":C.border}`,color:ninStr===String(n)?C.gold:C.textSub,fontSize:13,fontWeight:700,padding:"8px",borderRadius:8,cursor:"pointer",fontFamily:"'JetBrains Mono',monospace"}}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!canWork && (
+          <div style={{marginBottom:16,background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:10,padding:"12px 14px",fontSize:12,color:C.textSub,textAlign:"center"}}>
+            🚫 {nonWorkLabel} の日は作業なし（0人工）
+          </div>
+        )}
+
+        {/* 特別な日の切替（オプション） */}
         <div style={{marginBottom:14}}>
           <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>
-            タイプ（複数選択可）
+            特別な日の場合（任意）
           </label>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
             {EVENT_TYPES.map(t => {
               const selected = types.includes(t.id);
               return (
@@ -716,67 +756,30 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
                     background: selected ? t.color+"33" : C.bgDeep,
                     border: `1.5px solid ${selected ? t.color : C.border}`,
                     borderRadius: 10,
-                    padding: "10px 8px",
-                    fontSize: 13,
+                    padding: "10px 6px",
+                    fontSize: 12,
                     fontWeight: selected ? 700 : 500,
-                    color: selected ? t.color : C.text,
+                    color: selected ? t.color : C.textSub,
                     cursor: "pointer",
                     fontFamily: "inherit",
-                    textAlign: "left",
+                    textAlign: "center",
                     display:"flex",
+                    flexDirection:"column",
                     alignItems:"center",
-                    gap:8,
+                    gap:3,
                   }}>
-                  <span style={{
-                    display:"inline-flex",alignItems:"center",justifyContent:"center",
-                    width:18,height:18,borderRadius:4,
-                    border:`1.5px solid ${selected?t.color:C.border}`,
-                    background: selected ? t.color : "transparent",
-                    color: C.bgDeep, fontSize:12, fontWeight:900, lineHeight:1,
-                  }}>{selected ? "✓" : ""}</span>
-                  <span style={{marginRight:4}}>{t.icon}</span>
+                  <span style={{fontSize:18,lineHeight:1}}>{t.icon}</span>
                   <span>{t.label}</span>
                 </button>
               );
             })}
           </div>
-          {types.length === 0 && (
-            <div style={{marginTop:8,fontSize:11,color:C.red}}>※ 少なくとも1つ選んでください（保存時に削除扱いになります）</div>
-          )}
         </div>
-
-        {/* 予定人工数（作業できる組み合わせのみ） */}
-        {canWork ? (
-          <div style={{marginBottom:14}}>
-            <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>
-              この日の予定人工
-            </label>
-            <div style={{display:"flex",alignItems:"center",gap:8}}>
-              <input type="number" step="0.5" min="0" value={ninStr} onChange={e=>setNinStr(e.target.value)}
-                placeholder="0"
-                style={{flex:1,background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:10,padding:"12px",fontSize:24,color:C.gold,outline:"none",boxSizing:"border-box",fontFamily:"'JetBrains Mono',monospace",textAlign:"center",fontWeight:800}}/>
-              <span style={{fontSize:14,color:C.textSub,fontWeight:700}}>人工</span>
-            </div>
-            {/* クイック選択ボタン */}
-            <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
-              {[0.5, 1, 2, 3, 4, 5].map(n => (
-                <button key={n} onClick={()=>setNinStr(String(n))}
-                  style={{flex:1,background:ninStr===String(n)?C.gold+"33":C.bgDeep,border:`1px solid ${ninStr===String(n)?C.gold+"80":C.border}`,color:ninStr===String(n)?C.gold:C.textSub,fontSize:12,fontWeight:700,padding:"6px",borderRadius:8,cursor:"pointer",fontFamily:"'JetBrains Mono',monospace"}}>
-                  {n}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div style={{marginBottom:14,background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px",fontSize:12,color:C.textSub}}>
-            ※ {nonWorkLabel} が含まれる日は自動で 0人工 として扱われます
-          </div>
-        )}
 
         <div style={{marginBottom:16}}>
           <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>メモ（任意）</label>
           <textarea value={note} onChange={e=>setNote(e.target.value)} rows={3}
-            placeholder="例: 10時から基礎屋さん立ち会い"
+            placeholder={types.includes("inspection") ? "例: 10:00 基礎屋さん立ち会い" : "例: 応援で田中さん1人追加"}
             style={{width:"100%",background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px",fontSize:13,color:C.text,outline:"none",boxSizing:"border-box",fontFamily:"inherit",resize:"vertical"}}/>
         </div>
 
