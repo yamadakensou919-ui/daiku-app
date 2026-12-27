@@ -497,7 +497,7 @@ function MonthPillNav({ viewYM, setViewYM }) {
         {m+1}月
         {y !== currentY && <span style={{fontSize:12,color:C.textSub,marginLeft:4,fontWeight:600}}>{y}</span>}
       </div>
-      {/* 月ピル */}
+      {/* 月ピル（年の境界には年マーカーを挟む） */}
       <div style={{
         flex:1,
         display:"flex",
@@ -507,27 +507,45 @@ function MonthPillNav({ viewYM, setViewYM }) {
         scrollbarWidth:"none",
         msOverflowStyle:"none",
       }}>
-        {months.map(({ key, y: py, m: pm }) => {
+        {months.map(({ key, y: py, m: pm }, idx) => {
           const active = key === viewYM;
           const isCurrentMonth = py === currentY && pm === currentM;
+          const showYearMarker = idx > 0 && months[idx-1].y !== py;
           return (
-            <button key={key} onClick={()=>setViewYM(key)}
-              style={{
-                flexShrink: 0,
-                padding: "6px 14px",
-                borderRadius: 18,
-                background: active ? C.blue : "transparent",
-                border: `1px solid ${active ? C.blue : C.border}`,
-                color: active ? "#fff" : isCurrentMonth ? C.gold : C.text,
-                fontSize: 12,
-                fontWeight: active ? 700 : 500,
-                cursor: "pointer",
-                fontFamily: "inherit",
-                whiteSpace: "nowrap",
-                lineHeight: 1.2,
-              }}>
-              {py !== currentY && (py !== y || !active) ? `${py}` : `${pm+1}月`}
-            </button>
+            <span key={key} style={{display:"flex",gap:6,flexShrink:0}}>
+              {showYearMarker && (
+                <div style={{
+                  flexShrink: 0,
+                  padding: "6px 14px",
+                  borderRadius: 18,
+                  background: "transparent",
+                  border: `1px solid ${C.border}`,
+                  color: C.textSub,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  fontFamily: "'JetBrains Mono',monospace",
+                  letterSpacing: 1,
+                  lineHeight: 1.2,
+                }}>{py}</div>
+              )}
+              <button onClick={()=>setViewYM(key)}
+                style={{
+                  flexShrink: 0,
+                  padding: "6px 14px",
+                  borderRadius: 18,
+                  background: active ? C.blue : "transparent",
+                  border: `1px solid ${active ? C.blue : C.border}`,
+                  color: active ? "#fff" : isCurrentMonth ? C.gold : C.text,
+                  fontSize: 12,
+                  fontWeight: active ? 700 : 500,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  whiteSpace: "nowrap",
+                  lineHeight: 1.2,
+                }}>
+                {pm+1}月
+              </button>
+            </span>
           );
         })}
       </div>
