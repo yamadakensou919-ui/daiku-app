@@ -473,10 +473,10 @@ function MonthPillNav({ viewYM, setViewYM }) {
   const currentY = now.getFullYear();
   const currentM = now.getMonth();
 
-  // 前後6ヶ月ずつ、計13ヶ月分のリスト
+  // 今月を左端に、未来月を右に並べる（計13ヶ月分）
   const months = useMemo(() => {
     const list = [];
-    for (let i = -6; i <= 6; i++) {
+    for (let i = 0; i <= 12; i++) {
       const d = new Date(currentY, currentM + i, 1);
       list.push({
         key: ymStr(d.getFullYear(), d.getMonth()),
