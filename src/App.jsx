@@ -114,7 +114,7 @@ function restoreBackup(date) {
 const YEN = (n) => (n==null||n===""||isNaN(+n) ? "—" : `¥${(+n).toLocaleString("ja-JP")}`);
 const PCT = (n) => (n==null||isNaN(+n) ? "—" : `${(+n*100).toFixed(1)}%`);
 const todayStr = () => new Date().toISOString().slice(0,10);
-const SUNDAY_BONUS = 1000;
+const SUNDAY_BONUS = 0; // 日曜ボーナス廃止（0円）
 // 有給休暇。現場ではないので、この id はどの現場にも割り当てられない（freshId が回避する）
 const PAID_LEAVE_ID = "__paid_leave__";
 const PAID_LEAVE_NAME = "有給";
@@ -318,8 +318,7 @@ function calcMonthlyCashflow({ monthsAhead, sites, employees, subcontractors, at
       daysInMonth.forEach(d => {
         const rec = ((attendance[d]||{}).employees||[]).find(r => r.empId === emp.id);
         if (rec && rec.siteId) {
-          const isSun = new Date(d).getDay() === 0;
-          total += emp.dailyWage * rec.hours + (isSun ? 1000 * rec.hours : 0);
+          total += emp.dailyWage * rec.hours;
         }
       });
       if (total > 0) {
@@ -530,11 +529,11 @@ const YEN_PRINT = (n) => `¥${(+n||0).toLocaleString("ja-JP")}`;
 
 async function downloadPayslipPDF(emp, month, baseWage, sundayBonus, sundayDays, siteAllowance, grandTotal, detail, paidDays = 0, paidWage = 0) {
   const rows = detail.map(d => `
-    <tr class="${d.isSun?"sun":""}">
+    <tr>
       <td><b>${d.date.slice(5)}</b></td>
       <td><b>${d.dow}</b></td>
       <td>${d.site}</td>
-      <td>${d.paid?"有給":(d.hours===1?"全日":"半日")}${d.isSun?` <span style="color:#c92a2a;font-size:10px">+${YEN_PRINT(d.bonus)}</span>`:""}</td>
+      <td>${d.paid?"有給":(d.hours===1?"全日":"半日")}${d.bonus>0?` <span style="color:#c92a2a;font-size:10px">+${YEN_PRINT(d.bonus)}</span>`:""}</td>
       <td class="num"><b>${YEN_PRINT(d.wage+d.bonus)}</b></td>
     </tr>
   `).join("");
@@ -1270,7 +1269,7 @@ function AttendanceTab({sites,employees,subcontractors,attendance,setAttendance}
               <div style={{width:42,height:42,borderRadius:12,background:`linear-gradient(135deg,${C.blue}30,${C.blue}10)`,border:`1px solid ${C.blue}50`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,fontWeight:800,color:C.blue,flexShrink:0,fontFamily:"'JetBrains Mono',monospace"}}>{emp.name[0]}</div>
               <div style={{flex:1}}>
                 <div style={{fontSize:15,fontWeight:700,color:C.text}}>{emp.name}</div>
-                <div style={{fontSize:11,color:C.textSub}}>{emp.role} · {YEN(emp.dailyWage)}/日{isSun?` (+¥${SUNDAY_BONUS})`:""}</div>
+                <div style={{fontSize:11,color:C.textSub}}>{emp.role} · {YEN(emp.dailyWage)}/日{isSun && SUNDAY_BONUS>0?` (+¥${SUNDAY_BONUS})`:""}</div>
               </div>
               {isOut&&<Tag color={C.green}>出勤済</Tag>}
               {isPaid&&<Tag color={C.gold}>有給</Tag>}
