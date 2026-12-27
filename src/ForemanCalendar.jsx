@@ -98,14 +98,13 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
   const [selectedSiteId, setSelectedSiteId] = useState(sites?.[0]?.id || "");
   const now = new Date();
   const [viewYM, setViewYM] = useState(ymStr(now.getFullYear(), now.getMonth()));
-  const [events, setEvents] = useState({});
-  const [otherEventsByDate, setOtherEventsByDate] = useState({}); // {date: [{site, ev}]}
+  const [eventsBySite, setEventsBySite] = useState({}); // {siteId: {date: event}}
   const [selectedDate, setSelectedDate] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const siteIdsKey = sites.map(s => s.id).join(",");
 
-  // 現場ごとの色マップ（selectedSiteId は含まない、他現場のみ）
+  // 現場ごとの色マップ（カレンダー上に他現場を表示する時だけ使う）
   const siteColors = useMemo(() => {
     const map = {};
     sites.filter(s => s.id !== selectedSiteId).forEach((s, i) => {
@@ -118,85 +117,45 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
     if (!selectedSiteId && sites?.length > 0) setSelectedSiteId(sites[0].id);
   }, [sites]);
 
-  // 選択現場のカレンダー購読
+  // 全現場のカレンダーを一元購読
   useEffect(() => {
-    if (!selectedSiteId) { setEvents({}); setLoading(false); return; }
+    if (sites.length === 0) { setEventsBySite({}); setLoading(false); return; }
     setLoading(true);
-    const q = query(collection(db, "siteCalendar"), where("siteId", "==", selectedSiteId));
-    const unsub = onSnapshot(q, (snap) => {
-      const map = {};
-      snap.forEach(d => {
-        const data = d.data();
-        if (data?.date) map[data.date] = data;
-      });
-      setEvents(map);
-      setLoading(false);
-    }, (err) => {
-      console.error("calendar sub failed:", err);
-      setLoading(false);
-    });
-    return unsub;
-  }, [selectedSiteId]);
-
-  // 他現場のカレンダー購読（ブッキング確認用）
-  useEffect(() => {
-    const otherSites = sites.filter(s => s.id !== selectedSiteId);
-    if (otherSites.length === 0) { setOtherEventsByDate({}); return; }
-
-    const bySite = {}; // siteId -> { site, events }
-    const unsubs = otherSites.map(site => {
-      bySite[site.id] = { site, events: {} };
+    const unsubs = sites.map(site => {
       const q = query(collection(db, "siteCalendar"), where("siteId", "==", site.id));
       return onSnapshot(q, (snap) => {
-        const siteEvents = {};
-        snap.forEach(d => { const data = d.data(); if (data?.date) siteEvents[data.date] = data; });
-        bySite[site.id] = { site, events: siteEvents };
-        // 平坦化して日付ごとにまとめる
-        const byDate = {};
-        Object.values(bySite).forEach(({site: s, events: evs}) => {
-          Object.values(evs).forEach(ev => {
-            if (!byDate[ev.date]) byDate[ev.date] = [];
-            byDate[ev.date].push({ site: s, ev });
-          });
-        });
-        setOtherEventsByDate(byDate);
+        const map = {};
+        snap.forEach(d => { const data = d.data(); if (data?.date) map[data.date] = data; });
+        setEventsBySite(prev => ({ ...prev, [site.id]: map }));
+        setLoading(false);
+      }, (err) => {
+        console.error("calendar sub failed:", err);
+        setLoading(false);
       });
     });
     return () => unsubs.forEach(u => u());
-  }, [selectedSiteId, siteIdsKey]);
+  }, [siteIdsKey]);
+
+  // 選択現場の events
+  const events = eventsBySite[selectedSiteId] || {};
+
+  // 他現場 events を date => [{site, ev}] 形式に変換
+  const otherEventsByDate = useMemo(() => {
+    const byDate = {};
+    sites.filter(s => s.id !== selectedSiteId).forEach(s => {
+      Object.values(eventsBySite[s.id] || {}).forEach(ev => {
+        if (!byDate[ev.date]) byDate[ev.date] = [];
+        byDate[ev.date].push({ site: s, ev });
+      });
+    });
+    return byDate;
+  }, [sites, selectedSiteId, eventsBySite]);
 
   const [y, m] = parseYM(viewYM);
   const dim = daysInMonth(y, m);
   const firstDow = new Date(y, m, 1).getDay();
   const today = todayStr();
   const site = sites.find(s => s.id === selectedSiteId);
-
-  // 目標人工
-  const targetDays = site ? calcTargetDays(site.contract) : 0;
-
-  // 消化済み人工（attendance から）
-  const consumed = useMemo(() => {
-    if (!site) return 0;
-    const attendance = ownerData?.attendance || {};
-    let sum = 0;
-    Object.values(attendance).forEach(day => {
-      (day.employees||[]).forEach(r => { if (r.siteId === site.id) sum += (+r.hours || 0); });
-      (day.subcontractors||[]).forEach(r => { if (r.siteId === site.id) sum += (+r.count || 0); });
-    });
-    return Math.round(sum * 10) / 10;
-  }, [site, ownerData]);
-
-  // カレンダーに計画済みの人工合計（今日以降の未来分のみ）
-  const planned = useMemo(() => {
-    let sum = 0;
-    Object.values(events).forEach(ev => {
-      if (ev.date >= today && (+ev.plannedNin) > 0) sum += +ev.plannedNin;
-    });
-    return Math.round(sum * 10) / 10;
-  }, [events, today]);
-
-  const remaining = Math.max(0, targetDays - consumed);
-  const unplanned = Math.round((remaining - planned) * 10) / 10;
 
   const grid = useMemo(() => {
     const cells = [];
@@ -265,25 +224,27 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
 
   return (
     <div>
-      {/* 現場セレクター */}
-      {sites.length > 1 && (
-        <div style={{marginBottom:12}}>
-          <label style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:6,display:"block"}}>現場</label>
-          <select value={selectedSiteId} onChange={e=>setSelectedSiteId(e.target.value)}
-            style={{width:"100%",background:C.bgDeep,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px",fontSize:14,color:C.text,outline:"none",fontFamily:"inherit"}}>
-            {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+      {/* 計画メーター（全担当現場） - タップで選択切替 */}
+      {sites.map(s => (
+        <PlanMeter
+          key={s.id}
+          site={s}
+          ownerData={ownerData}
+          events={eventsBySite[s.id] || {}}
+          today={today}
+          isSelected={s.id === selectedSiteId}
+          onClick={()=>setSelectedSiteId(s.id)}
+          multipleSites={sites.length > 1}
+        />
+      ))}
+
+      {/* 選択中現場のラベル（複数現場の場合） */}
+      {sites.length > 1 && site && (
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8,marginTop:12,padding:"0 4px"}}>
+          <div style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700}}>📅 カレンダー表示中:</div>
+          <div style={{fontSize:13,color:C.gold,fontWeight:700}}>{site.name}</div>
         </div>
       )}
-
-      {/* 計画メーター */}
-      <PlanMeter
-        site={site}
-        targetDays={targetDays}
-        consumed={consumed}
-        planned={planned}
-        unplanned={unplanned}
-      />
 
       {/* 月切替ピル式ナビ */}
       <MonthPillNav viewYM={viewYM} setViewYM={setViewYM} />
@@ -558,22 +519,73 @@ function MonthPillNav({ viewYM, setViewYM }) {
 }
 
 // ─────────────────────────────────────────────────────────
-// 計画メーター（目標・消化・計画・未計画）
+// 計画メーター（自己完結、現場ごと）- タップで選択切替
 // ─────────────────────────────────────────────────────────
-function PlanMeter({ site, targetDays, consumed, planned, unplanned }) {
+function PlanMeter({ site, ownerData, events, today, isSelected, onClick, multipleSites }) {
   if (!site) return null;
+
+  const targetDays = calcTargetDays(site.contract);
+
+  const consumed = useMemo(() => {
+    const attendance = ownerData?.attendance || {};
+    let sum = 0;
+    Object.values(attendance).forEach(day => {
+      (day.employees||[]).forEach(r => { if (r.siteId === site.id) sum += (+r.hours || 0); });
+      (day.subcontractors||[]).forEach(r => { if (r.siteId === site.id) sum += (+r.count || 0); });
+    });
+    return Math.round(sum * 10) / 10;
+  }, [site, ownerData]);
+
+  const planned = useMemo(() => {
+    let sum = 0;
+    Object.values(events).forEach(ev => {
+      if (ev.date >= today && (+ev.plannedNin) > 0) sum += +ev.plannedNin;
+    });
+    return Math.round(sum * 10) / 10;
+  }, [events, today]);
+
+  const remaining = Math.max(0, targetDays - consumed);
+  const unplanned = Math.round((remaining - planned) * 10) / 10;
+
   const total = targetDays || 1;
   const consumedPct = Math.min(100, (consumed / total) * 100);
   const plannedPct = Math.min(100 - consumedPct, (planned / total) * 100);
   const isOver = unplanned < 0;
 
   return (
-    <div style={{background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:14,padding:14,marginBottom:12}}>
+    <button onClick={onClick}
+      style={{
+        width:"100%",
+        background: isSelected ? `linear-gradient(135deg, ${C.gold}10, ${C.bgCard})` : C.bgCard,
+        border: `1px solid ${isSelected ? C.gold + "80" : C.border}`,
+        borderRadius: 14,
+        padding: 14,
+        marginBottom: 10,
+        cursor: multipleSites ? "pointer" : "default",
+        fontFamily: "inherit",
+        textAlign: "left",
+        display: "block",
+      }}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
-        <div style={{fontSize:16,fontWeight:700,color:C.text}}>{site.name}</div>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          {multipleSites && (
+            <span style={{
+              display:"inline-flex",
+              alignItems:"center",
+              justifyContent:"center",
+              width: 16, height: 16,
+              borderRadius: "50%",
+              border: `2px solid ${isSelected ? C.gold : C.border}`,
+              background: isSelected ? C.gold : "transparent",
+            }}>
+              {isSelected && <span style={{width:6,height:6,borderRadius:"50%",background:C.bgDeep}}/>}
+            </span>
+          )}
+          <div style={{fontSize:16,fontWeight:700,color:C.text}}>{site.name}</div>
+        </div>
         <div style={{fontSize:10,color:C.textSub}}>{site.category || "現場"}</div>
       </div>
-      {site.address && <div style={{fontSize:11,color:C.textSub,marginBottom:10}}>📍 {site.address}</div>}
+      {site.address && <div style={{fontSize:11,color:C.textSub,marginBottom:10,paddingLeft: multipleSites ? 24 : 0}}>📍 {site.address}</div>}
 
       {/* 進捗バー（消化+計画+未計画の積み上げ） */}
       <div style={{height:14,background:C.border,borderRadius:7,overflow:"hidden",display:"flex",marginBottom:10,marginTop:4}}>
@@ -587,7 +599,7 @@ function PlanMeter({ site, targetDays, consumed, planned, unplanned }) {
         <MeterStat label="計画" value={planned.toFixed(1)} color={C.gold}/>
         <MeterStat label={isOver ? "超過" : "未計画"} value={Math.abs(unplanned).toFixed(1)} color={isOver ? C.red : unplanned > 0 ? C.orange : C.textSub}/>
       </div>
-    </div>
+    </button>
   );
 }
 
