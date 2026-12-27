@@ -104,14 +104,14 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
 
   const siteIdsKey = sites.map(s => s.id).join(",");
 
-  // 現場ごとの色マップ（カレンダー上に他現場を表示する時だけ使う）
+  // 現場ごとの色マップ（全現場に色を割り当て、selectedSiteIdに依存しない）
   const siteColors = useMemo(() => {
     const map = {};
-    sites.filter(s => s.id !== selectedSiteId).forEach((s, i) => {
+    sites.forEach((s, i) => {
       map[s.id] = SITE_PALETTE[i % SITE_PALETTE.length];
     });
     return map;
-  }, [siteIdsKey, selectedSiteId]);
+  }, [siteIdsKey]);
 
   useEffect(() => {
     if (!selectedSiteId && sites?.length > 0) setSelectedSiteId(sites[0].id);
@@ -277,10 +277,19 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
             const date = dateStr(y, m, d);
             const dow = idx % 7;
             const isToday = date === today;
-            const ev = events[date];
-            const types = getTypes(ev);
-            const nin = ev && (+ev.plannedNin > 0) ? +ev.plannedNin : 0;
-            const others = otherEventsByDate[date] || [];
+
+            // この日に予定がある全現場（選択中・他現場を区別せず一覧）
+            const dayEntries = sites.map(s => {
+              const siteEv = eventsBySite[s.id]?.[date];
+              if (!siteEv) return null;
+              const t = getTypes(siteEv);
+              const n = +siteEv.plannedNin || 0;
+              if (t.length === 0 && n === 0) return null;
+              return { site: s, ev: siteEv, types: t, nin: n };
+            }).filter(Boolean);
+
+            const maxBadges = 3;
+
             return (
               <button
                 key={date}
@@ -328,62 +337,38 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                   )}
                 </div>
 
-                {/* 予定バッジ（タイプ・人工数・他現場） */}
-                {types.map(t => {
-                  const info = getEventTypeInfo(t);
-                  if (!info) return null;
-                  return (
-                    <div key={t} style={{
-                      background: info.color + "40",
-                      color: info.color,
-                      fontSize: 9,
-                      fontWeight: 700,
-                      padding: "1px 4px",
-                      borderRadius: 3,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      textAlign: "left",
-                      lineHeight: 1.2,
-                    }}>{info.label}</div>
-                  );
-                })}
-                {nin > 0 && (
-                  <div style={{
-                    background: C.gold + "40",
-                    color: C.gold,
-                    fontSize: 9,
-                    fontWeight: 800,
-                    padding: "1px 4px",
-                    borderRadius: 3,
-                    textAlign: "left",
-                    lineHeight: 1.2,
-                    fontFamily: "'JetBrains Mono',monospace",
-                  }}>{nin}人</div>
-                )}
-
-                {/* 他現場バッジ: 名前の頭を小さく、薄く */}
-                {others.slice(0, 2).map(({ site }) => {
+                {/* 全現場の予定バッジ（現場ごとの色分け） */}
+                {dayEntries.slice(0, maxBadges).map(({ site, types, nin }) => {
                   const sc = siteColors[site.id] || C.textSub;
+                  const isSelectedSite = site.id === selectedSiteId;
+                  // 表示テキストを組み立て
+                  let label = "";
+                  if (types.includes("holiday")) label = "休み";
+                  else if (types.includes("leave")) label = "抜け";
+                  else if (types.includes("inspection")) label = `立${nin > 0 ? "・" + nin + "人" : ""}`;
+                  else if (nin > 0) label = `${nin}人`;
+                  // 複数現場の場合は現場名の頭をプレフィックスに（頭1〜2文字）
+                  const prefix = sites.length > 1 ? site.name.slice(0, 1) + " " : "";
                   return (
                     <div key={site.id} style={{
-                      background: sc + "25",
+                      background: sc + (isSelectedSite ? "55" : "30"),
                       color: sc,
-                      fontSize: 8,
-                      fontWeight: 600,
+                      fontSize: 9,
+                      fontWeight: isSelectedSite ? 800 : 600,
                       padding: "1px 4px",
                       borderRadius: 3,
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
                       textAlign: "left",
-                      lineHeight: 1.2,
-                      opacity: 0.8,
-                    }}>・{site.name}</div>
+                      lineHeight: 1.25,
+                      opacity: isSelectedSite ? 1 : 0.85,
+                      borderLeft: isSelectedSite ? `2px solid ${sc}` : "none",
+                    }}>{prefix}{label}</div>
                   );
                 })}
-                {others.length > 2 && (
-                  <div style={{fontSize:8,color:C.textSub,fontWeight:600,paddingLeft:4}}>+{others.length-2}</div>
+                {dayEntries.length > maxBadges && (
+                  <div style={{fontSize:8,color:C.textSub,fontWeight:600,paddingLeft:4}}>+{dayEntries.length-maxBadges}件</div>
                 )}
               </button>
             );
@@ -391,20 +376,40 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
         </div>
       </div>
 
-      {/* 凡例（コンパクト） */}
+      {/* 凡例（現場色） */}
+      {sites.length > 1 && (
+        <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:10,padding:"0 4px"}}>
+          <span style={{fontSize:10,color:C.textSub,fontWeight:700,letterSpacing:1,alignSelf:"center"}}>現場:</span>
+          {sites.map(s => {
+            const isSelected = s.id === selectedSiteId;
+            const sc = siteColors[s.id];
+            return (
+              <div key={s.id} style={{
+                display:"flex",alignItems:"center",gap:4,
+                fontSize:10,
+                color:sc,
+                background:sc+(isSelected?"35":"18"),
+                padding:"3px 8px",
+                borderRadius:4,
+                fontWeight:isSelected?800:600,
+                border:isSelected?`1px solid ${sc}80`:"none",
+              }}>
+                <span style={{width:6,height:6,borderRadius:"50%",background:sc,display:"inline-block"}}/>
+                <span>{s.name.slice(0,1)} {s.name}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {/* タイプ凡例 */}
       <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:12,padding:"0 4px"}}>
-        {EVENT_TYPES.map(t => (
-          <div key={t.id} style={{display:"flex",alignItems:"center",gap:3,fontSize:10,color:t.color,background:t.color+"22",padding:"2px 7px",borderRadius:4,fontWeight:600}}>
-            <span style={{width:6,height:6,borderRadius:"50%",background:t.color,display:"inline-block"}}/>
-            <span>{t.label}</span>
-          </div>
-        ))}
-        {sites.length > 1 && sites.filter(s => s.id !== selectedSiteId).map(s => (
-          <div key={s.id} style={{display:"flex",alignItems:"center",gap:3,fontSize:10,color:siteColors[s.id],background:siteColors[s.id]+"22",padding:"2px 7px",borderRadius:4,fontWeight:600,opacity:0.8}}>
-            <span style={{width:6,height:6,borderRadius:"50%",background:siteColors[s.id],display:"inline-block"}}/>
-            <span>・{s.name}</span>
-          </div>
-        ))}
+        <span style={{fontSize:10,color:C.textSub,fontWeight:700,letterSpacing:1,alignSelf:"center"}}>記号:</span>
+        <div style={{fontSize:10,color:C.textSub,background:C.bgCard,padding:"3px 8px",borderRadius:4,fontWeight:600}}>
+          <b style={{color:C.text}}>3人</b>=予定人工 /
+          <b style={{color:C.text}}>立</b>=立会 /
+          <b style={{color:C.text}}>抜</b>=抜け /
+          <b style={{color:C.text}}>休</b>=休み
+        </div>
       </div>
 
       {loading && <div style={{textAlign:"center",color:C.textSub,fontSize:11,padding:8}}>⏳ カレンダー読み込み中...</div>}
