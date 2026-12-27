@@ -95,16 +95,16 @@ function todayStr() {
  *   byRole: "owner" | "foreman"
  */
 export default function ForemanCalendar({ sites, user, ownerData, byRole = "foreman" }) {
-  const [selectedSiteId, setSelectedSiteId] = useState(sites?.[0]?.id || "");
   const now = new Date();
   const [viewYM, setViewYM] = useState(ymStr(now.getFullYear(), now.getMonth()));
   const [eventsBySite, setEventsBySite] = useState({}); // {siteId: {date: event}}
   const [selectedDate, setSelectedDate] = useState(null);
+  const [editing, setEditing] = useState(null); // { siteId, date }
   const [loading, setLoading] = useState(true);
 
   const siteIdsKey = sites.map(s => s.id).join(",");
 
-  // 現場ごとの色マップ（全現場に色を割り当て、selectedSiteIdに依存しない）
+  // 現場ごとの色マップ
   const siteColors = useMemo(() => {
     const map = {};
     sites.forEach((s, i) => {
@@ -112,10 +112,6 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
     });
     return map;
   }, [siteIdsKey]);
-
-  useEffect(() => {
-    if (!selectedSiteId && sites?.length > 0) setSelectedSiteId(sites[0].id);
-  }, [sites]);
 
   // 全現場のカレンダーを一元購読
   useEffect(() => {
@@ -136,26 +132,10 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
     return () => unsubs.forEach(u => u());
   }, [siteIdsKey]);
 
-  // 選択現場の events
-  const events = eventsBySite[selectedSiteId] || {};
-
-  // 他現場 events を date => [{site, ev}] 形式に変換
-  const otherEventsByDate = useMemo(() => {
-    const byDate = {};
-    sites.filter(s => s.id !== selectedSiteId).forEach(s => {
-      Object.values(eventsBySite[s.id] || {}).forEach(ev => {
-        if (!byDate[ev.date]) byDate[ev.date] = [];
-        byDate[ev.date].push({ site: s, ev });
-      });
-    });
-    return byDate;
-  }, [sites, selectedSiteId, eventsBySite]);
-
   const [y, m] = parseYM(viewYM);
   const dim = daysInMonth(y, m);
   const firstDow = new Date(y, m, 1).getDay();
   const today = todayStr();
-  const site = sites.find(s => s.id === selectedSiteId);
 
   const grid = useMemo(() => {
     const cells = [];
@@ -170,19 +150,18 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
     setViewYM(ymStr(d.getFullYear(), d.getMonth()));
   };
 
-  const saveEvent = async (date, types, note, plannedNin) => {
-    if (!selectedSiteId) return;
+  const saveEvent = async (siteId, date, types, note, plannedNin) => {
+    if (!siteId) return;
     const safeTypes = Array.isArray(types) ? types : [];
     const nin = +plannedNin || 0;
-    // タイプなし＆人工0 のみ削除扱い（通常作業：人工だけ入れた場合は保存する）
     if (safeTypes.length === 0 && nin <= 0) {
-      return removeEvent(date);
+      return removeEvent(siteId, date);
     }
-    const id = `${selectedSiteId}_${date}`;
+    const id = `${siteId}_${date}`;
     const canWork = canWorkWithTypes(safeTypes);
     try {
       const payload = {
-        siteId: selectedSiteId,
+        siteId,
         date,
         types: safeTypes,
         note: note || "",
@@ -191,60 +170,48 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
         byUid: user?.uid || "",
         updatedAt: Date.now(),
       };
-      // 旧フィールドの後方互換（types空ならtypeも削除扱いでnullを避ける）
       if (safeTypes.length > 0) payload.type = safeTypes[0];
       await setDoc(doc(db, "siteCalendar", id), payload);
-      setSelectedDate(null);
+      setEditing(null);
     } catch (e) {
       console.error(e);
       alert("保存に失敗しました: " + (e.message || e.code));
     }
   };
 
-  const removeEvent = async (date) => {
-    if (!selectedSiteId) return;
-    const id = `${selectedSiteId}_${date}`;
+  const removeEvent = async (siteId, date) => {
+    const id = `${siteId}_${date}`;
     try {
       await deleteDoc(doc(db, "siteCalendar", id));
-      setSelectedDate(null);
+      setEditing(null);
     } catch (e) {
       console.error(e);
       alert("削除に失敗しました: " + (e.message || e.code));
     }
   };
 
-  if (!selectedSiteId) {
+  if (sites.length === 0) {
     return (
       <div style={{background:C.bgCard,border:`1px dashed ${C.border}`,borderRadius:14,padding:"32px 20px",textAlign:"center",color:C.textSub}}>
         <div style={{fontSize:28,marginBottom:8}}>🏗</div>
-        <div style={{fontSize:13}}>現場を選択してください</div>
+        <div style={{fontSize:13}}>担当現場がありません</div>
       </div>
     );
   }
 
   return (
     <div>
-      {/* 計画メーター（全担当現場） - タップで選択切替 */}
+      {/* 計画メーター（全担当現場） */}
       {sites.map(s => (
         <PlanMeter
           key={s.id}
           site={s}
+          siteColor={siteColors[s.id]}
           ownerData={ownerData}
           events={eventsBySite[s.id] || {}}
           today={today}
-          isSelected={s.id === selectedSiteId}
-          onClick={()=>setSelectedSiteId(s.id)}
-          multipleSites={sites.length > 1}
         />
       ))}
-
-      {/* 選択中現場のラベル（複数現場の場合） */}
-      {sites.length > 1 && site && (
-        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8,marginTop:12,padding:"0 4px"}}>
-          <div style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700}}>📅 カレンダー表示中:</div>
-          <div style={{fontSize:13,color:C.gold,fontWeight:700}}>{site.name}</div>
-        </div>
-      )}
 
       {/* 月切替ピル式ナビ */}
       <MonthPillNav viewYM={viewYM} setViewYM={setViewYM} />
@@ -337,24 +304,21 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                   )}
                 </div>
 
-                {/* 全現場の予定バッジ（現場ごとの色分け） */}
+                {/* 全現場の予定バッジ（現場ごとの色分け、全部均等） */}
                 {dayEntries.slice(0, maxBadges).map(({ site, types, nin }) => {
                   const sc = siteColors[site.id] || C.textSub;
-                  const isSelectedSite = site.id === selectedSiteId;
-                  // 表示テキストを組み立て
                   let label = "";
                   if (types.includes("holiday")) label = "休み";
                   else if (types.includes("leave")) label = "抜け";
                   else if (types.includes("inspection")) label = `立${nin > 0 ? "・" + nin + "人" : ""}`;
                   else if (nin > 0) label = `${nin}人`;
-                  // 複数現場の場合は現場名の頭をプレフィックスに（頭1〜2文字）
                   const prefix = sites.length > 1 ? site.name.slice(0, 1) + " " : "";
                   return (
                     <div key={site.id} style={{
-                      background: sc + (isSelectedSite ? "55" : "30"),
+                      background: sc + "40",
                       color: sc,
                       fontSize: 9,
-                      fontWeight: isSelectedSite ? 800 : 600,
+                      fontWeight: 700,
                       padding: "1px 4px",
                       borderRadius: 3,
                       overflow: "hidden",
@@ -362,8 +326,6 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
                       whiteSpace: "nowrap",
                       textAlign: "left",
                       lineHeight: 1.25,
-                      opacity: isSelectedSite ? 1 : 0.85,
-                      borderLeft: isSelectedSite ? `2px solid ${sc}` : "none",
                     }}>{prefix}{label}</div>
                   );
                 })}
@@ -381,18 +343,16 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
         <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:10,padding:"0 4px"}}>
           <span style={{fontSize:10,color:C.textSub,fontWeight:700,letterSpacing:1,alignSelf:"center"}}>現場:</span>
           {sites.map(s => {
-            const isSelected = s.id === selectedSiteId;
             const sc = siteColors[s.id];
             return (
               <div key={s.id} style={{
                 display:"flex",alignItems:"center",gap:4,
                 fontSize:10,
                 color:sc,
-                background:sc+(isSelected?"35":"18"),
+                background:sc+"22",
                 padding:"3px 8px",
                 borderRadius:4,
-                fontWeight:isSelected?800:600,
-                border:isSelected?`1px solid ${sc}80`:"none",
+                fontWeight:700,
               }}>
                 <span style={{width:6,height:6,borderRadius:"50%",background:sc,display:"inline-block"}}/>
                 <span>{s.name.slice(0,1)} {s.name}</span>
@@ -415,21 +375,122 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
       {loading && <div style={{textAlign:"center",color:C.textSub,fontSize:11,padding:8}}>⏳ カレンダー読み込み中...</div>}
 
       {/* 今月の予定メモ一覧 */}
-      <MonthEventList events={events} y={y} m={m} today={today} onSelectDate={setSelectedDate} />
+      <MonthEventList
+        sites={sites}
+        siteColors={siteColors}
+        eventsBySite={eventsBySite}
+        y={y} m={m} today={today}
+        onSelectDate={setSelectedDate}
+      />
 
-      {/* 編集モーダル */}
-      {selectedDate && (
-        <EventEditor
+      {/* 日付タップ時: 現場選択ピッカー */}
+      {selectedDate && !editing && (
+        <DaySitesPicker
           date={selectedDate}
-          existing={events[selectedDate]}
-          onSave={saveEvent}
-          onRemove={removeEvent}
-          onClose={()=>setSelectedDate(null)}
-          suggestedNin={Math.max(0, unplanned)}
-          otherSiteEvents={otherEventsByDate[selectedDate] || []}
+          sites={sites}
           siteColors={siteColors}
+          eventsBySite={eventsBySite}
+          onPick={(siteId)=>{ setEditing({ siteId, date: selectedDate }); }}
+          onClose={()=>setSelectedDate(null)}
+          onDelete={(siteId)=>removeEvent(siteId, selectedDate)}
         />
       )}
+
+      {/* 編集モーダル */}
+      {editing && (
+        <EventEditor
+          siteName={sites.find(s=>s.id===editing.siteId)?.name || ""}
+          siteColor={siteColors[editing.siteId]}
+          date={editing.date}
+          existing={eventsBySite[editing.siteId]?.[editing.date]}
+          onSave={(types, note, nin) => saveEvent(editing.siteId, editing.date, types, note, nin)}
+          onRemove={() => removeEvent(editing.siteId, editing.date)}
+          onClose={() => { setEditing(null); setSelectedDate(null); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// 日付タップ時の現場選択ピッカー
+// ─────────────────────────────────────────────────────────
+function DaySitesPicker({ date, sites, siteColors, eventsBySite, onPick, onClose, onDelete }) {
+  const d = new Date(date);
+  const dowName = ["日","月","火","水","木","金","土"][d.getDay()];
+
+  return (
+    <div onClick={onClose}
+      style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.75)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+      <div onClick={e=>e.stopPropagation()}
+        style={{width:"100%",maxWidth:500,background:C.bgCard,borderRadius:"18px 18px 0 0",border:`1px solid ${C.border}`,borderBottom:"none",padding:"20px 18px 24px",maxHeight:"85vh",overflowY:"auto"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
+          <div>
+            <div style={{fontSize:10,color:C.gold,letterSpacing:2,fontWeight:700}}>この日の予定</div>
+            <div style={{fontSize:20,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace"}}>
+              {date} ({dowName})
+            </div>
+          </div>
+          <button onClick={onClose}
+            style={{background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:14,padding:"6px 12px",borderRadius:8,cursor:"pointer"}}>✕</button>
+        </div>
+
+        <div style={{fontSize:10,color:C.textSub,letterSpacing:1,fontWeight:700,marginBottom:8}}>現場を選んで編集・追加</div>
+
+        {sites.map(site => {
+          const ev = eventsBySite[site.id]?.[date];
+          const types = getTypes(ev);
+          const nin = +ev?.plannedNin || 0;
+          const color = siteColors[site.id];
+          return (
+            <div key={site.id}
+              style={{background:C.bgDeep,border:`1px solid ${C.border}`,borderLeft:`4px solid ${color}`,borderRadius:10,padding:"10px 12px",marginBottom:8}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:ev?6:0}}>
+                <div style={{fontSize:14,fontWeight:700,color:C.text}}>{site.name}</div>
+                <div style={{display:"flex",gap:6}}>
+                  {ev && (
+                    <button onClick={()=>{
+                      if (window.confirm(`${site.name}の${date}の予定を削除しますか？`)) onDelete(site.id);
+                    }}
+                      style={{background:"transparent",border:`1px solid ${C.red}40`,color:C.red,fontSize:11,fontWeight:700,padding:"4px 10px",borderRadius:7,cursor:"pointer",fontFamily:"inherit"}}>
+                      削除
+                    </button>
+                  )}
+                  <button onClick={()=>onPick(site.id)}
+                    style={{background:ev?C.gold+"22":`linear-gradient(135deg,${C.gold},#b8882a)`,border:ev?`1px solid ${C.gold}80`:"none",color:ev?C.gold:C.bgDeep,fontSize:11,fontWeight:700,padding:"4px 12px",borderRadius:7,cursor:"pointer",fontFamily:"inherit"}}>
+                    {ev ? "編集" : "追加"}
+                  </button>
+                </div>
+              </div>
+              {ev && (
+                <div>
+                  <div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:ev.note?4:0}}>
+                    {types.map(t => {
+                      const info = getEventTypeInfo(t);
+                      if (!info) return null;
+                      return (
+                        <span key={t} style={{display:"inline-flex",alignItems:"center",gap:3,background:info.color+"22",color:info.color,fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:5}}>
+                          <span>{info.icon}</span><span>{info.label}</span>
+                        </span>
+                      );
+                    })}
+                    {nin > 0 && (
+                      <span style={{fontSize:10,background:C.gold+"22",color:C.gold,fontWeight:800,padding:"2px 8px",borderRadius:5,fontFamily:"'JetBrains Mono',monospace"}}>
+                        {nin}人工
+                      </span>
+                    )}
+                  </div>
+                  {ev.note && (
+                    <div style={{fontSize:11,color:C.textSub,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
+                      📝 {ev.note}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -524,9 +585,9 @@ function MonthPillNav({ viewYM, setViewYM }) {
 }
 
 // ─────────────────────────────────────────────────────────
-// 計画メーター（自己完結、現場ごと）- タップで選択切替
+// 計画メーター（自己完結、現場ごと）
 // ─────────────────────────────────────────────────────────
-function PlanMeter({ site, ownerData, events, today, isSelected, onClick, multipleSites }) {
+function PlanMeter({ site, siteColor, ownerData, events, today }) {
   if (!site) return null;
 
   const targetDays = calcTargetDays(site.contract);
@@ -558,39 +619,19 @@ function PlanMeter({ site, ownerData, events, today, isSelected, onClick, multip
   const isOver = unplanned < 0;
 
   return (
-    <button onClick={onClick}
-      style={{
-        width:"100%",
-        background: isSelected ? `linear-gradient(135deg, ${C.gold}10, ${C.bgCard})` : C.bgCard,
-        border: `1px solid ${isSelected ? C.gold + "80" : C.border}`,
-        borderRadius: 14,
-        padding: 14,
-        marginBottom: 10,
-        cursor: multipleSites ? "pointer" : "default",
-        fontFamily: "inherit",
-        textAlign: "left",
-        display: "block",
-      }}>
+    <div style={{
+      background: C.bgCard,
+      border: `1px solid ${C.border}`,
+      borderLeft: `4px solid ${siteColor || C.gold}`,
+      borderRadius: 12,
+      padding: 14,
+      marginBottom: 10,
+    }}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
-        <div style={{display:"flex",alignItems:"center",gap:8}}>
-          {multipleSites && (
-            <span style={{
-              display:"inline-flex",
-              alignItems:"center",
-              justifyContent:"center",
-              width: 16, height: 16,
-              borderRadius: "50%",
-              border: `2px solid ${isSelected ? C.gold : C.border}`,
-              background: isSelected ? C.gold : "transparent",
-            }}>
-              {isSelected && <span style={{width:6,height:6,borderRadius:"50%",background:C.bgDeep}}/>}
-            </span>
-          )}
-          <div style={{fontSize:16,fontWeight:700,color:C.text}}>{site.name}</div>
-        </div>
+        <div style={{fontSize:16,fontWeight:700,color:C.text}}>{site.name}</div>
         <div style={{fontSize:10,color:C.textSub}}>{site.category || "現場"}</div>
       </div>
-      {site.address && <div style={{fontSize:11,color:C.textSub,marginBottom:10,paddingLeft: multipleSites ? 24 : 0}}>📍 {site.address}</div>}
+      {site.address && <div style={{fontSize:11,color:C.textSub,marginBottom:10}}>📍 {site.address}</div>}
 
       {/* 進捗バー（消化+計画+未計画の積み上げ） */}
       <div style={{height:14,background:C.border,borderRadius:7,overflow:"hidden",display:"flex",marginBottom:10,marginTop:4}}>
@@ -604,7 +645,7 @@ function PlanMeter({ site, ownerData, events, today, isSelected, onClick, multip
         <MeterStat label="計画" value={planned.toFixed(1)} color={C.gold}/>
         <MeterStat label={isOver ? "超過" : "未計画"} value={Math.abs(unplanned).toFixed(1)} color={isOver ? C.red : unplanned > 0 ? C.orange : C.textSub}/>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -623,43 +664,50 @@ function MeterStat({ label, value, color }) {
 // ─────────────────────────────────────────────────────────
 // 今月の予定メモ一覧
 // ─────────────────────────────────────────────────────────
-function MonthEventList({ events, y, m, today, onSelectDate }) {
+function MonthEventList({ sites, siteColors, eventsBySite, y, m, today, onSelectDate }) {
   const monthPrefix = `${y}-${String(m+1).padStart(2,"0")}-`;
-  const monthEvents = Object.values(events)
-    .filter(ev => ev.date && ev.date.startsWith(monthPrefix))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  // 全現場の予定を平坦化
+  const allEvents = [];
+  sites.forEach(site => {
+    const events = eventsBySite[site.id] || {};
+    Object.values(events).forEach(ev => {
+      if (ev.date && ev.date.startsWith(monthPrefix)) {
+        allEvents.push({ date: ev.date, site, ev });
+      }
+    });
+  });
+  allEvents.sort((a, b) => a.date.localeCompare(b.date) || a.site.name.localeCompare(b.site.name));
 
   return (
     <div style={{background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:14,padding:14,marginBottom:12}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
         <div style={{fontSize:10,color:C.gold,letterSpacing:2,fontWeight:700}}>今月の予定</div>
-        <div style={{fontSize:10,color:C.textSub,fontWeight:700}}>
-          {monthEvents.length}件
-        </div>
+        <div style={{fontSize:10,color:C.textSub,fontWeight:700}}>{allEvents.length}件</div>
       </div>
 
-      {monthEvents.length === 0 ? (
+      {allEvents.length === 0 ? (
         <div style={{textAlign:"center",padding:"20px 0",color:C.textSub,fontSize:12}}>
           <div style={{fontSize:24,marginBottom:4}}>🗒</div>
           <div>予定はまだありません</div>
           <div style={{fontSize:10,marginTop:4}}>カレンダーの日付をタップして登録できます</div>
         </div>
       ) : (
-        monthEvents.map(ev => {
+        allEvents.map(({ date, site, ev }, idx) => {
           const types = getTypes(ev);
-          const primaryColor = getPrimaryColor(types) || C.textSub;
-          const d = new Date(ev.date);
+          const d = new Date(date);
           const dowName = ["日","月","火","水","木","金","土"][d.getDay()];
-          const isPast = ev.date < today;
-          const isToday = ev.date === today;
+          const isPast = date < today;
+          const isToday = date === today;
           const nin = +ev.plannedNin || 0;
+          const siteColor = siteColors[site.id];
           return (
-            <button key={ev.date} onClick={()=>onSelectDate(ev.date)}
+            <button key={`${date}_${site.id}`} onClick={()=>onSelectDate(date)}
               style={{
                 width:"100%",
                 display:"flex",alignItems:"flex-start",gap:12,
-                background: isToday ? primaryColor+"15" : C.bgDeep,
-                border: `1px solid ${isToday ? primaryColor+"80" : C.border}`,
+                background: isToday ? siteColor+"15" : C.bgDeep,
+                border: `1px solid ${isToday ? siteColor+"80" : C.border}`,
+                borderLeft: `4px solid ${siteColor}`,
                 borderRadius:10,
                 padding:"10px 12px",
                 marginBottom:6,
@@ -673,34 +721,35 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
                 <div style={{fontSize:20,fontWeight:800,color:isToday?C.gold:C.text,fontFamily:"'JetBrains Mono',monospace",lineHeight:1.1}}>
                   {d.getDate()}
                 </div>
-                <div style={{fontSize:9,color:d.getDay()===0?C.red:d.getDay()===6?C.blue:C.textSub,fontWeight:700}}>
-                  ({dowName})
-                </div>
+                <div style={{fontSize:9,color:d.getDay()===0?C.red:d.getDay()===6?C.blue:C.textSub,fontWeight:700}}>({dowName})</div>
               </div>
               <div style={{flex:1,minWidth:0}}>
-                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4,flexWrap:"wrap"}}>
+                <div style={{display:"flex",alignItems:"center",gap:4,marginBottom:4,flexWrap:"wrap"}}>
+                  <span style={{fontSize:11,fontWeight:700,color:siteColor,background:siteColor+"18",padding:"2px 8px",borderRadius:5}}>
+                    {site.name}
+                  </span>
+                  {isToday && <span style={{fontSize:9,background:C.gold,color:C.bgDeep,fontWeight:800,padding:"1px 6px",borderRadius:4,letterSpacing:1}}>TODAY</span>}
+                </div>
+                <div style={{display:"flex",alignItems:"center",gap:4,marginBottom:4,flexWrap:"wrap"}}>
                   {types.map(t => {
                     const info = getEventTypeInfo(t);
+                    if (!info) return null;
                     return (
                       <span key={t} style={{display:"inline-flex",alignItems:"center",gap:3,background:info.color+"22",color:info.color,fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:6}}>
-                        <span>{info.icon}</span>
-                        <span>{info.label}</span>
+                        <span>{info.icon}</span><span>{info.label}</span>
                       </span>
                     );
                   })}
                   {nin > 0 && (
-                    <span style={{fontSize:11,background:C.gold+"22",color:C.gold,fontWeight:800,padding:"2px 8px",borderRadius:6,letterSpacing:0.5,fontFamily:"'JetBrains Mono',monospace"}}>
+                    <span style={{fontSize:11,background:C.gold+"22",color:C.gold,fontWeight:800,padding:"2px 8px",borderRadius:6,fontFamily:"'JetBrains Mono',monospace"}}>
                       {nin}人工
                     </span>
                   )}
-                  {isToday && <span style={{fontSize:9,background:C.gold,color:C.bgDeep,fontWeight:800,padding:"1px 6px",borderRadius:4,letterSpacing:1}}>TODAY</span>}
                 </div>
-                {ev.note ? (
+                {ev.note && (
                   <div style={{fontSize:12,color:C.text,lineHeight:1.5,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
                     {ev.note}
                   </div>
-                ) : (
-                  <div style={{fontSize:11,color:C.textSub,fontStyle:"italic"}}>（メモなし）</div>
                 )}
                 {ev.by && (
                   <div style={{fontSize:9,color:C.textSub,marginTop:4,letterSpacing:1}}>
@@ -719,8 +768,7 @@ function MonthEventList({ events, y, m, today, onSelectDate }) {
 // ─────────────────────────────────────────────────────────
 // 日付編集モーダル（タイプ複数選択 + 予定人工 + メモ）
 // ─────────────────────────────────────────────────────────
-function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin = 0, otherSiteEvents = [], siteColors = {} }) {
-  // types: 空=通常作業、inspection/leave/holiday を含む=特別日
+function EventEditor({ siteName, siteColor, date, existing, onSave, onRemove, onClose }) {
   const [types, setTypes] = useState(() => getTypes(existing));
   const [note, setNote] = useState(existing?.note || "");
   const [ninStr, setNinStr] = useState(() => {
@@ -744,26 +792,25 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
 
   const handleSave = () => {
     const num = canWork ? (parseFloat(ninStr) || 0) : 0;
-    // タイプなし && 人工0 は削除扱い
     if (types.length === 0 && num === 0) {
       if (existing) {
-        onRemove(date);
+        onRemove();
       } else {
         onClose();
       }
       return;
     }
-    onSave(date, types, note, num);
+    onSave(types, note, num);
   };
 
   return (
     <div onClick={onClose}
-      style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.75)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center",padding:0}}>
+      style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",zIndex:110,display:"flex",alignItems:"flex-end",justifyContent:"center",padding:0}}>
       <div onClick={e=>e.stopPropagation()}
-        style={{width:"100%",maxWidth:500,background:C.bgCard,borderRadius:"18px 18px 0 0",border:`1px solid ${C.border}`,borderBottom:"none",padding:"20px 18px 24px",maxHeight:"85vh",overflowY:"auto"}}>
+        style={{width:"100%",maxWidth:500,background:C.bgCard,borderRadius:"18px 18px 0 0",border:`1px solid ${C.border}`,borderTop:`4px solid ${siteColor || C.gold}`,padding:"20px 18px 24px",maxHeight:"85vh",overflowY:"auto"}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
           <div>
-            <div style={{fontSize:10,color:C.gold,letterSpacing:2,fontWeight:700}}>日付編集</div>
+            <div style={{fontSize:11,color:siteColor || C.gold,letterSpacing:1,fontWeight:700,marginBottom:2}}>{siteName}</div>
             <div style={{fontSize:20,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace"}}>
               {date} ({dowName})
             </div>
@@ -771,48 +818,6 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
           <button onClick={onClose}
             style={{background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:14,padding:"6px 12px",borderRadius:8,cursor:"pointer"}}>✕</button>
         </div>
-
-        {/* 他現場の予定（ブッキング確認用） */}
-        {otherSiteEvents.length > 0 && (
-          <div style={{marginBottom:14,background:C.bgDeep,border:`1px solid ${C.orange}40`,borderLeft:`3px solid ${C.orange}`,borderRadius:10,padding:"10px 12px"}}>
-            <div style={{fontSize:10,color:C.orange,letterSpacing:1,fontWeight:700,marginBottom:6}}>
-              ⚠ この日の他現場の予定
-            </div>
-            {otherSiteEvents.map(({ site, ev }, idx) => {
-              const otherTypes = getTypes(ev);
-              const otherNin = +ev.plannedNin || 0;
-              const color = siteColors[site.id] || C.textSub;
-              return (
-                <div key={idx} style={{display:"flex",alignItems:"flex-start",gap:8,padding:"6px 0",borderTop: idx > 0 ? `1px dashed ${C.border}` : "none"}}>
-                  <span style={{width:8,height:8,borderRadius:2,background:color,display:"inline-block",flexShrink:0,marginTop:5}}/>
-                  <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontSize:12,fontWeight:700,color:C.text,marginBottom:2}}>{site.name}</div>
-                    <div style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}>
-                      {otherTypes.map(t => {
-                        const info = getEventTypeInfo(t);
-                        return (
-                          <span key={t} style={{display:"inline-flex",alignItems:"center",gap:3,background:info.color+"22",color:info.color,fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:4}}>
-                            <span>{info.icon}</span><span>{info.label}</span>
-                          </span>
-                        );
-                      })}
-                      {otherNin > 0 && (
-                        <span style={{fontSize:10,background:C.gold+"22",color:C.gold,fontWeight:800,padding:"1px 6px",borderRadius:4,fontFamily:"'JetBrains Mono',monospace"}}>
-                          {otherNin}人工
-                        </span>
-                      )}
-                    </div>
-                    {ev.note && (
-                      <div style={{fontSize:10,color:C.textSub,marginTop:3,lineHeight:1.4,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
-                        📝 {ev.note}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
 
         {/* 予定人工数（作業できる日のみ入力） */}
         {canWork && (
@@ -890,7 +895,7 @@ function EventEditor({ date, existing, onSave, onRemove, onClose, suggestedNin =
             キャンセル
           </button>
           {existing && (
-            <button onClick={()=>onRemove(date)}
+            <button onClick={onRemove}
               style={{background:C.redDk,border:`1px solid ${C.red}80`,color:C.red,fontSize:13,fontWeight:700,padding:"12px",borderRadius:10,cursor:"pointer",fontFamily:"inherit"}}>
               削除
             </button>
