@@ -213,24 +213,28 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
 
   const saveEvent = async (date, types, note, plannedNin) => {
     if (!selectedSiteId) return;
-    if (!types || types.length === 0) {
-      // タイプ未選択は削除扱い
+    const safeTypes = Array.isArray(types) ? types : [];
+    const nin = +plannedNin || 0;
+    // タイプなし＆人工0 のみ削除扱い（通常作業：人工だけ入れた場合は保存する）
+    if (safeTypes.length === 0 && nin <= 0) {
       return removeEvent(date);
     }
     const id = `${selectedSiteId}_${date}`;
-    const canWork = canWorkWithTypes(types);
+    const canWork = canWorkWithTypes(safeTypes);
     try {
-      await setDoc(doc(db, "siteCalendar", id), {
+      const payload = {
         siteId: selectedSiteId,
         date,
-        types,                      // 新フィールド（配列）
-        type: types[0],             // 旧フィールドも入れて後方互換
+        types: safeTypes,
         note: note || "",
-        plannedNin: canWork ? (+plannedNin || 0) : 0,
+        plannedNin: canWork ? nin : 0,
         by: byRole,
         byUid: user?.uid || "",
         updatedAt: Date.now(),
-      });
+      };
+      // 旧フィールドの後方互換（types空ならtypeも削除扱いでnullを避ける）
+      if (safeTypes.length > 0) payload.type = safeTypes[0];
+      await setDoc(doc(db, "siteCalendar", id), payload);
       setSelectedDate(null);
     } catch (e) {
       console.error(e);
