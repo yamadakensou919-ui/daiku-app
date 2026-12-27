@@ -281,146 +281,144 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
         unplanned={unplanned}
       />
 
-      {/* 月ナビ */}
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12,background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:12,padding:"8px 10px",gap:8}}>
-        <button onClick={()=>changeMonth(-1)}
-          style={{background:C.bgDeep,border:`1px solid ${C.border}`,color:C.gold,fontSize:18,fontWeight:700,padding:"8px 14px",borderRadius:9,cursor:"pointer",lineHeight:1,fontFamily:"inherit"}}>‹</button>
-        <div style={{flex:1,textAlign:"center"}}>
-          <div style={{fontSize:16,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace",lineHeight:1.1}}>
-            {y}年{m+1}月
-          </div>
-          {ymStr(y, m) !== ymStr(new Date().getFullYear(), new Date().getMonth()) && (
-            <button onClick={()=>{ const n = new Date(); setViewYM(ymStr(n.getFullYear(), n.getMonth())); }}
-              style={{background:"transparent",border:"none",color:C.gold,fontSize:10,fontWeight:700,padding:"2px 8px",cursor:"pointer",fontFamily:"inherit",marginTop:3,letterSpacing:1}}>
-              ↩ 今月へ
-            </button>
-          )}
-        </div>
-        <button onClick={()=>changeMonth(1)}
-          style={{background:C.bgDeep,border:`1px solid ${C.border}`,color:C.gold,fontSize:18,fontWeight:700,padding:"8px 14px",borderRadius:9,cursor:"pointer",lineHeight:1,fontFamily:"inherit"}}>›</button>
-      </div>
+      {/* 月切替ピル式ナビ */}
+      <MonthPillNav viewYM={viewYM} setViewYM={setViewYM} />
 
-      {/* カレンダーグリッド */}
-      <div style={{background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:14,padding:6,marginBottom:12}}>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:2,marginBottom:4}}>
+      {/* カレンダーグリッド（Googleカレンダー風） */}
+      <div style={{background:C.bgDeep,marginBottom:12,marginLeft:-6,marginRight:-6,borderTop:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`}}>
+        {/* 曜日ヘッダ */}
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)"}}>
           {["日","月","火","水","木","金","土"].map((d,i)=>(
             <div key={d} style={{
               textAlign:"center",
-              fontSize:12,
+              fontSize:11,
               color:i===0?C.red:i===6?C.blue:C.textSub,
-              fontWeight:800,
-              padding:"8px 0",
-              background:i===0?C.red+"10":i===6?C.blue+"10":"transparent",
-              borderRadius:6,
+              fontWeight:600,
+              padding:"8px 0 6px",
               letterSpacing:1,
             }}>{d}</div>
           ))}
         </div>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(7, 1fr)",gap:2}}>
+        {/* 日付グリッド（細いグレー格子線で区切る） */}
+        <div style={{
+          display:"grid",
+          gridTemplateColumns:"repeat(7, 1fr)",
+          background:C.border,
+          gap:"1px",
+          borderTop:`1px solid ${C.border}`,
+        }}>
           {grid.map((d, idx) => {
-            if (d === null) return <div key={`e${idx}`} style={{aspectRatio:"1",background:"transparent"}}/>;
+            if (d === null) return <div key={`e${idx}`} style={{minHeight:95,background:C.bgDeep}}/>;
             const date = dateStr(y, m, d);
             const dow = idx % 7;
             const isToday = date === today;
             const ev = events[date];
             const types = getTypes(ev);
-            const primaryColor = getPrimaryColor(types);
             const nin = ev && (+ev.plannedNin > 0) ? +ev.plannedNin : 0;
             const others = otherEventsByDate[date] || [];
-            // 通常作業（人工数あり・タイプなし）はゴールド薄色
-            const isNormal = nin > 0 && !primaryColor;
-            // 週末の薄い背景
-            const weekendTint = !primaryColor && !isToday && !isNormal
-              ? (dow === 0 ? C.red + "0d" : dow === 6 ? C.blue + "0d" : C.bgDeep)
-              : null;
             return (
               <button
                 key={date}
                 onClick={()=>setSelectedDate(date)}
                 style={{
-                  minHeight: 92,
-                  background: primaryColor
-                    ? `linear-gradient(145deg, ${primaryColor}22, ${primaryColor}40)`
-                    : isNormal
-                      ? `linear-gradient(145deg, ${C.gold}10, ${C.gold}22)`
-                      : isToday ? C.gold + "10" : (weekendTint || C.bgDeep),
-                  border: `1px solid ${primaryColor ? primaryColor + "80" : isNormal ? C.gold + "40" : C.border}`,
-                  borderRadius: 10,
+                  minHeight: 95,
+                  background: C.bgDeep,
+                  border: "none",
+                  padding: "4px 2px 2px",
                   cursor: "pointer",
-                  position: "relative",
-                  padding: "6px 5px 5px",
                   fontFamily: "inherit",
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "stretch",
                   justifyContent: "flex-start",
-                  color: dow === 0 ? C.red : dow === 6 ? C.blue : C.text,
                   overflow: "hidden",
-                  gap: 3,
+                  gap: 1.5,
+                  textAlign:"left",
                 }}
               >
-                {/* 他現場ドット: 右上の角 */}
-                {others.length > 0 && (
-                  <div style={{position:"absolute",top:6,right:6,display:"flex",gap:2,alignItems:"center"}}>
-                    {others.slice(0, 3).map(({ site }) => (
-                      <span key={site.id}
-                        title={site.name}
-                        style={{width:6,height:6,borderRadius:"50%",background:siteColors[site.id] || C.textSub,display:"inline-block"}}/>
-                    ))}
-                    {others.length > 3 && (
-                      <span style={{fontSize:8,color:C.textSub,lineHeight:1,fontWeight:700}}>+{others.length-3}</span>
-                    )}
-                  </div>
-                )}
+                {/* 日付: 上部中央、今日はゴールド丸囲い */}
+                <div style={{textAlign:"center",marginBottom:2}}>
+                  {isToday ? (
+                    <span style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 22, height: 22,
+                      background: C.gold,
+                      color: C.bgDeep,
+                      borderRadius: "50%",
+                      fontSize: 12,
+                      fontWeight: 800,
+                      lineHeight: 1,
+                      fontFamily: "'JetBrains Mono',monospace",
+                    }}>{d}</span>
+                  ) : (
+                    <span style={{
+                      fontSize: 12,
+                      fontWeight: 500,
+                      color: dow === 0 ? C.red : dow === 6 ? C.blue : C.text,
+                      fontFamily: "'JetBrains Mono',monospace",
+                      lineHeight: 1,
+                    }}>{d}</span>
+                  )}
+                </div>
 
-                {/* 日付: 左上に大きく（iPhoneカレンダー風） */}
-                {isToday ? (
-                  <div style={{
-                    width: 26, height: 26,
-                    display:"flex",alignItems:"center",justifyContent:"center",
-                    background: C.gold,
-                    borderRadius: "50%",
-                    fontSize: 14, fontWeight: 800,
-                    color: C.bgDeep,
-                    fontFamily: "'JetBrains Mono',monospace",
-                    marginLeft: 2, marginTop: 1,
-                  }}>{d}</div>
-                ) : (
-                  <div style={{
-                    fontSize: 18,
-                    fontWeight: 700,
-                    lineHeight: 1,
-                    fontFamily: "'JetBrains Mono',monospace",
-                    textAlign: "left",
-                    paddingLeft: 4,
-                    paddingTop: 2,
-                  }}>{d}</div>
-                )}
-
-                {/* タイプアイコン: 中央に大きく */}
-                {types.length > 0 && (
-                  <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:3,flex:1,lineHeight:1}}>
-                    {types.map(t => (
-                      <span key={t} style={{fontSize: 18, lineHeight:1}}>{getEventTypeInfo(t).icon}</span>
-                    ))}
-                  </div>
-                )}
-
-                {/* 人工数: 下部バッジ（横いっぱい） */}
+                {/* 予定バッジ（タイプ・人工数・他現場） */}
+                {types.map(t => {
+                  const info = getEventTypeInfo(t);
+                  if (!info) return null;
+                  return (
+                    <div key={t} style={{
+                      background: info.color + "40",
+                      color: info.color,
+                      fontSize: 9,
+                      fontWeight: 700,
+                      padding: "1px 4px",
+                      borderRadius: 3,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      textAlign: "left",
+                      lineHeight: 1.2,
+                    }}>{info.label}</div>
+                  );
+                })}
                 {nin > 0 && (
                   <div style={{
-                    fontSize: 12,
-                    fontWeight: 800,
+                    background: C.gold + "40",
                     color: C.gold,
-                    background: C.gold + "22",
-                    padding: "3px 4px",
-                    borderRadius: 5,
-                    lineHeight: 1.1,
+                    fontSize: 9,
+                    fontWeight: 800,
+                    padding: "1px 4px",
+                    borderRadius: 3,
+                    textAlign: "left",
+                    lineHeight: 1.2,
                     fontFamily: "'JetBrains Mono',monospace",
-                    textAlign: "center",
-                  }}>
-                    {nin}<span style={{fontSize:9,marginLeft:1,fontWeight:600}}>人</span>
-                  </div>
+                  }}>{nin}人</div>
+                )}
+
+                {/* 他現場バッジ: 名前の頭を小さく、薄く */}
+                {others.slice(0, 2).map(({ site }) => {
+                  const sc = siteColors[site.id] || C.textSub;
+                  return (
+                    <div key={site.id} style={{
+                      background: sc + "25",
+                      color: sc,
+                      fontSize: 8,
+                      fontWeight: 600,
+                      padding: "1px 4px",
+                      borderRadius: 3,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      textAlign: "left",
+                      lineHeight: 1.2,
+                      opacity: 0.8,
+                    }}>・{site.name}</div>
+                  );
+                })}
+                {others.length > 2 && (
+                  <div style={{fontSize:8,color:C.textSub,fontWeight:600,paddingLeft:4}}>+{others.length-2}</div>
                 )}
               </button>
             );
@@ -428,28 +426,21 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
         </div>
       </div>
 
-      {/* タイプ凡例 */}
-      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:8}}>
+      {/* 凡例（コンパクト） */}
+      <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:12,padding:"0 4px"}}>
         {EVENT_TYPES.map(t => (
-          <div key={t.id} style={{display:"flex",alignItems:"center",gap:4,fontSize:11,color:C.textSub,background:C.bgCard,padding:"4px 10px",borderRadius:8,border:`1px solid ${C.border}`}}>
-            <span>{t.icon}</span>
+          <div key={t.id} style={{display:"flex",alignItems:"center",gap:3,fontSize:10,color:t.color,background:t.color+"22",padding:"2px 7px",borderRadius:4,fontWeight:600}}>
+            <span style={{width:6,height:6,borderRadius:"50%",background:t.color,display:"inline-block"}}/>
             <span>{t.label}</span>
           </div>
         ))}
+        {sites.length > 1 && sites.filter(s => s.id !== selectedSiteId).map(s => (
+          <div key={s.id} style={{display:"flex",alignItems:"center",gap:3,fontSize:10,color:siteColors[s.id],background:siteColors[s.id]+"22",padding:"2px 7px",borderRadius:4,fontWeight:600,opacity:0.8}}>
+            <span style={{width:6,height:6,borderRadius:"50%",background:siteColors[s.id],display:"inline-block"}}/>
+            <span>・{s.name}</span>
+          </div>
+        ))}
       </div>
-
-      {/* 他現場凡例（複数現場担当時のみ） */}
-      {sites.length > 1 && (
-        <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12,alignItems:"center"}}>
-          <span style={{fontSize:10,color:C.textSub,fontWeight:700,letterSpacing:1}}>他現場:</span>
-          {sites.filter(s => s.id !== selectedSiteId).map(s => (
-            <div key={s.id} style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:C.textSub,background:C.bgCard,padding:"3px 8px",borderRadius:6,border:`1px solid ${C.border}`}}>
-              <span style={{width:7,height:7,borderRadius:2,background:siteColors[s.id],display:"inline-block"}}/>
-              <span>{s.name}</span>
-            </div>
-          ))}
-        </div>
-      )}
 
       {loading && <div style={{textAlign:"center",color:C.textSub,fontSize:11,padding:8}}>⏳ カレンダー読み込み中...</div>}
 
@@ -469,6 +460,77 @@ export default function ForemanCalendar({ sites, user, ownerData, byRole = "fore
           siteColors={siteColors}
         />
       )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// 月切替ピル式ナビ（Googleカレンダー風、横スクロール）
+// ─────────────────────────────────────────────────────────
+function MonthPillNav({ viewYM, setViewYM }) {
+  const [y, m] = parseYM(viewYM);
+  const now = new Date();
+  const currentY = now.getFullYear();
+  const currentM = now.getMonth();
+
+  // 前後6ヶ月ずつ、計13ヶ月分のリスト
+  const months = useMemo(() => {
+    const list = [];
+    for (let i = -6; i <= 6; i++) {
+      const d = new Date(currentY, currentM + i, 1);
+      list.push({
+        key: ymStr(d.getFullYear(), d.getMonth()),
+        y: d.getFullYear(),
+        m: d.getMonth(),
+      });
+    }
+    return list;
+  }, [currentY, currentM]);
+
+  // 選択中の月を中央に見えるように、初期スクロール
+  const scrollRef = useState(null);
+
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,padding:"4px 2px"}}>
+      {/* 年月見出し */}
+      <div style={{fontSize:20,fontWeight:800,color:C.text,fontFamily:"'JetBrains Mono',monospace",flexShrink:0,paddingLeft:4}}>
+        {m+1}月
+        {y !== currentY && <span style={{fontSize:12,color:C.textSub,marginLeft:4,fontWeight:600}}>{y}</span>}
+      </div>
+      {/* 月ピル */}
+      <div style={{
+        flex:1,
+        display:"flex",
+        gap:6,
+        overflowX:"auto",
+        paddingBottom:4,
+        scrollbarWidth:"none",
+        msOverflowStyle:"none",
+      }}>
+        {months.map(({ key, y: py, m: pm }) => {
+          const active = key === viewYM;
+          const isCurrentMonth = py === currentY && pm === currentM;
+          return (
+            <button key={key} onClick={()=>setViewYM(key)}
+              style={{
+                flexShrink: 0,
+                padding: "6px 14px",
+                borderRadius: 18,
+                background: active ? C.blue : "transparent",
+                border: `1px solid ${active ? C.blue : C.border}`,
+                color: active ? "#fff" : isCurrentMonth ? C.gold : C.text,
+                fontSize: 12,
+                fontWeight: active ? 700 : 500,
+                cursor: "pointer",
+                fontFamily: "inherit",
+                whiteSpace: "nowrap",
+                lineHeight: 1.2,
+              }}>
+              {py !== currentY && (py !== y || !active) ? `${py}` : `${pm+1}月`}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
