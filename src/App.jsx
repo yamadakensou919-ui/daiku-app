@@ -528,15 +528,24 @@ const PRINT_CSS = `
 const YEN_PRINT = (n) => `¥${(+n||0).toLocaleString("ja-JP")}`;
 
 async function downloadPayslipPDF(emp, month, baseWage, sundayBonus, sundayDays, siteAllowance, grandTotal, detail, paidDays = 0, paidWage = 0) {
-  const rows = detail.map(d => `
-    <tr>
+  const rows = detail.map(d => {
+    if (d.rest) {
+      return `<tr style="opacity:0.55">
+        <td><b>${d.date.slice(5)}</b></td>
+        <td><b>${d.dow}</b></td>
+        <td style="font-style:italic;color:#888">休み</td>
+        <td style="color:#888">—</td>
+        <td class="num" style="color:#888">—</td>
+      </tr>`;
+    }
+    return `<tr>
       <td><b>${d.date.slice(5)}</b></td>
       <td><b>${d.dow}</b></td>
       <td>${d.site}</td>
       <td>${d.paid?"有給":(d.hours===1?"全日":"半日")}${d.bonus>0?` <span style="color:#c92a2a;font-size:10px">+${YEN_PRINT(d.bonus)}</span>`:""}</td>
       <td class="num"><b>${YEN_PRINT(d.wage+d.bonus)}</b></td>
-    </tr>
-  `).join("");
+    </tr>`;
+  }).join("");
 
   const html = `
     <!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">
@@ -567,7 +576,7 @@ async function downloadPayslipPDF(emp, month, baseWage, sundayBonus, sundayDays,
       <span class="value">${YEN_PRINT(grandTotal)}</span>
     </div>
 
-    <div class="section-title">出勤明細 (${detail.length}件)</div>
+    <div class="section-title">出勤明細 (${detail.filter(d=>!d.rest).length}件)</div>
     <table>
       <thead><tr><th>日付</th><th>曜</th><th>現場名</th><th>区分</th><th class="num">金額</th></tr></thead>
       <tbody>${rows||'<tr><td colspan="5" style="text-align:center;color:#999;padding:24px">出勤記録なし</td></tr>'}</tbody>
@@ -1366,6 +1375,7 @@ function PayrollTab({employees,subcontractors,sites,attendance}) {
     let totalDays=0,baseWage=0,sundayBonus=0,paidDays=0,paidWage=0;const detail=[];
     days.forEach(d=>{
       const rec=((attendance[d]||{}).employees||[]).find(r=>r.empId===emp.id);
+      const isSun=new Date(d).getDay()===0;
       if(rec&&rec.siteId===PAID_LEAVE_ID){
         const wage=emp.dailyWage*(rec.hours||1);
         paidDays+=(rec.hours||1);paidWage+=wage;
@@ -1373,10 +1383,12 @@ function PayrollTab({employees,subcontractors,sites,attendance}) {
       } else if(rec&&rec.siteId){
         const site=sites.find(s=>s.id===rec.siteId);
         const siteName=site?.name || rec.siteName || "(削除された現場)";
-        const isSun=new Date(d).getDay()===0;
         const wage=emp.dailyWage*rec.hours;const bonus=isSun?SUNDAY_BONUS*rec.hours:0;
         totalDays+=rec.hours;baseWage+=wage;sundayBonus+=bonus;
         detail.push({date:d,dow:getDow(d),site:siteName,hours:rec.hours,wage,isSun,bonus,deleted:!site});
+      } else {
+        // 休みの日も明細に表示
+        detail.push({date:d,dow:getDow(d),site:"休み",hours:0,wage:0,isSun,bonus:0,rest:true});
       }
     });
     return {emp,totalDays,baseWage,sundayBonus,paidDays,paidWage,totalWage:baseWage+sundayBonus+paidWage,detail};
@@ -1452,7 +1464,7 @@ function PayrollTab({employees,subcontractors,sites,attendance}) {
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
             <StatBox label="出勤日数" value={`${totalDays}日`} sub/>
             <StatBox label="日給" value={YEN(emp.dailyWage)} sub/>
-            <StatBox label="明細" value={`${detail.length}件`} sub/>
+            <StatBox label="明細" value={`${detail.filter(d=>!d.rest).length}件`} sub/>
           </div>
           {sundayBonus>0&&<div style={{marginTop:10,background:C.redDk,borderRadius:8,padding:"6px 12px",fontSize:11,color:C.red,display:"flex",alignItems:"center",gap:6}}><GlowDot color={C.red}/>日曜出勤 {detail.filter(d=>d.isSun).length}日 · +{YEN(sundayBonus)}</div>}
           {paidDays>0&&<div style={{marginTop:10,background:C.bgDeep,borderRadius:8,padding:"6px 12px",fontSize:11,color:C.gold,display:"flex",alignItems:"center",gap:6,border:`1px solid ${C.gold}30`}}><GlowDot color={C.gold}/>有給 {paidDays}日 · +{YEN(paidWage)}</div>}
@@ -1574,29 +1586,31 @@ function PayslipView({summary,month,onClose}) {
 
         {/* Detail */}
         <div style={s.card}>
-          <div style={{fontSize:11,color:C.gold,fontWeight:700,letterSpacing:1,marginBottom:14}}>出勤明細 ({detail.length}件)</div>
+          <div style={{fontSize:11,color:C.gold,fontWeight:700,letterSpacing:1,marginBottom:14}}>出勤明細 ({detail.filter(d=>!d.rest).length}件 / 休み {detail.filter(d=>d.rest).length}日)</div>
           {detail.length===0&&<div style={{color:C.textDim,fontSize:13}}>出勤記録がありません</div>}
           {detail.map((d,i)=>(
-            <div key={i} style={{display:"flex",alignItems:"center",padding:"10px 0",borderBottom:i<detail.length-1?`1px solid ${C.border}`:"none",gap:12}}>
+            <div key={i} style={{display:"flex",alignItems:"center",padding:"10px 0",borderBottom:i<detail.length-1?`1px solid ${C.border}`:"none",gap:12,opacity:d.rest?0.55:1}}>
               <div style={{background:d.isSun?C.redDk:C.bgDeep,borderRadius:10,padding:"6px 10px",textAlign:"center",minWidth:46,border:`1px solid ${d.isSun?C.red+"40":C.border}`}}>
                 <div style={{fontSize:10,color:C.textSub}}>{d.date.slice(5)}</div>
                 <div style={{fontSize:13,fontWeight:800,color:d.isSun?C.red:C.blue,fontFamily:"'JetBrains Mono',monospace"}}>{d.dow}</div>
               </div>
               <div style={{flex:1}}>
-                <div style={{fontSize:13,color:C.text,fontWeight:600}}>{d.site}</div>
-                <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2}}>
-                  <span style={{fontSize:10,color:C.textSub}}>{d.hours===1?"全日":"半日"}</span>
-                  {d.isSun&&<Tag color={C.red}>+{YEN(d.bonus)}</Tag>}
-                </div>
+                <div style={{fontSize:13,color:d.rest?C.textSub:C.text,fontWeight:600,fontStyle:d.rest?"italic":"normal"}}>{d.site}</div>
+                {!d.rest && (
+                  <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2}}>
+                    <span style={{fontSize:10,color:C.textSub}}>{d.hours===1?"全日":"半日"}</span>
+                    {d.isSun && d.bonus>0 && <Tag color={C.red}>+{YEN(d.bonus)}</Tag>}
+                  </div>
+                )}
               </div>
-              <div style={{fontSize:14,fontWeight:800,color:C.green,fontFamily:"'JetBrains Mono',monospace"}}>{YEN(d.wage+d.bonus)}</div>
+              <div style={{fontSize:14,fontWeight:800,color:d.rest?C.textSub:C.green,fontFamily:"'JetBrains Mono',monospace"}}>{d.rest?"—":YEN(d.wage+d.bonus)}</div>
             </div>
           ))}
         </div>
 
         {/* By site */}
         {detail.length>0&&(()=>{
-          const by={};detail.forEach(d=>{by[d.site]=(by[d.site]||0)+d.wage+d.bonus;});
+          const by={};detail.filter(d=>!d.rest).forEach(d=>{by[d.site]=(by[d.site]||0)+d.wage+d.bonus;});
           return (
             <div style={s.card}>
               <div style={{fontSize:11,color:C.gold,fontWeight:700,letterSpacing:1,marginBottom:14}}>現場別 人件費</div>
